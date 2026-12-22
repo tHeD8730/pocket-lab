@@ -741,6 +741,22 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
       <button class="fp-btn active" data-fp="random">🎲<div class="fp-name">Random</div></button>
     </div>
   </div>
+  <div class="input-group">
+    <div class="label" style="margin-bottom:0">Number of rows</div>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:4px">
+      <input type="range" id="rows-slider" min="4" max="11" value="4"
+             style="flex:1;accent-color:var(--accent)">
+      <span id="rows-value" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--accent);min-width:28px;text-align:right">4</span>
+    </div>
+    <div style="font-size:12px;color:var(--fg3);margin-top:2px">Rows will be 1, 3, 5… up to 2×rows−1 sticks</div>
+  </div>
+  <div class="input-group">
+    <div class="setting-row">
+      <span class="setting-label">Inner cut allowed</span>
+      <label class="toggle"><input type="checkbox" id="toggle-inner-cut"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+    </div>
+    <div style="font-size:12px;color:var(--fg3);margin-top:4px">Remove any contiguous sticks from a row, not just from an end.</div>
+  </div>
   <div style="flex:1;min-height:12px"></div>
   <button class="btn btn-primary" id="btn-start" disabled>START GAME</button>
 </div>
@@ -818,7 +834,7 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   <div class="howto-rules">
     <div class="howto-rule"><div class="howto-num">1</div><p><strong>Touch a row</strong> to begin.</p></div>
     <div class="howto-rule"><div class="howto-num">2</div><p><strong>Swipe inward from either end</strong> to choose how many sticks to remove. Highlighted sticks show your selection.</p></div>
-    <div class="howto-rule"><div class="howto-num">3</div><p><strong>No middle removes.</strong> You can only take from one end continuously.</p></div>
+    <div class="howto-rule"><div class="howto-num">3</div><p><strong>Corner mode:</strong> take from one end. <strong>Inner cut mode:</strong> take any contiguous run from a row.</p></div>
     <div class="howto-rule"><div class="howto-num">4</div><p><strong>Last stick loses.</strong> Whoever takes the very last stick loses the game.</p></div>
   </div>
   <button class="btn btn-primary" id="btn-howto-done">GOT IT</button>
@@ -879,7 +895,8 @@ const S = {
   isOnline: false,
   myPlayerIdx: -1,
   settings: { sound: false, haptics: true },
-  swipe: { active: false, rowIndex: -1, direction: null, count: 0, startX: 0 },
+  gameConfig: { rows: 4, innerCut: false },
+  swipe: { active: false, rowIndex: -1, direction: null, count: 0, startX: 0, startStick: -1 },
 };
 
 // ════════════════════════════════════════════════
@@ -1060,6 +1077,12 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
+function buildRows(n) {
+  const rows = [];
+  for (let i = 0; i < n; i++) rows.push(2 * i + 1);
+  return rows;
+}
+
 // ════════════════════════════════════════════════
 //  SCREEN ROUTING
 // ════════════════════════════════════════════════
@@ -1185,6 +1208,15 @@ document.querySelectorAll('.fp-btn[data-fp]').forEach(btn => {
   });
 });
 
+document.getElementById('rows-slider').addEventListener('input', function() {
+  S.gameConfig.rows = parseInt(this.value);
+  document.getElementById('rows-value').textContent = this.value;
+});
+
+document.getElementById('toggle-inner-cut').addEventListener('change', function() {
+  S.gameConfig.innerCut = this.checked;
+});
+
 btnStart.addEventListener('click', () => {
   haptic('medium'); soundSelect();
   S.players[0] = inputP1.value.trim();
@@ -1203,7 +1235,8 @@ function resolveFirst() {
 }
 
 function startLocalGame(firstPlayer) {
-  S.rows = [1,3,5,7]; S.totalSticks = 16;
+  S.rows = buildRows(S.gameConfig.rows);
+  S.totalSticks = S.rows.reduce((a, b) => a + b, 0);
   S.status = 'playing'; S.winner = -1; S.loser = -1;
   S.moveInProgress = false;
   S.currentPlayer = firstPlayer !== undefined ? firstPlayer : resolveFirst();
@@ -1241,8 +1274,13 @@ function renderBoard() {
       container.classList.add('my-turn-active');
     }
 
-    const hintL = document.createElement('div'); hintL.className = 'row-hint left';  hintL.textContent = '← swipe';
-    const hintR = document.createElement('div'); hintR.className = 'row-hint right'; hintR.textContent = 'swipe →';
+    const hintL = document.createElement('div'); hintL.className = 'row-hint left';
+    const hintR = document.createElement('div'); hintR.className = 'row-hint right';
+    if (S.gameConfig.innerCut) {
+      hintL.textContent = '← tap'; hintR.textContent = 'tap →';
+    } else {
+      hintL.textContent = '← swipe'; hintR.textContent = 'swipe →';
+    }
 
     const overlay = document.createElement('div');
     overlay.className = `row-highlight-overlay ${cpClass}`;
@@ -1274,13 +1312,17 @@ function renderBoard() {
 }
 
 // ════════════════════════════════════════════════
-//  SWIPE GESTURE
+//  SWIPE / TAP GESTURE
 // ════════════════════════════════════════════════
 function attachSwipeHandlers(el, rowIdx) {
-  el.addEventListener('pointerdown',  e => onSwipeStart(e, rowIdx), { passive: false });
-  el.addEventListener('pointermove',  e => onSwipeMove(e, rowIdx),  { passive: false });
-  el.addEventListener('pointerup',    e => onSwipeEnd(e, rowIdx),   { passive: false });
-  el.addEventListener('pointercancel',e => onSwipeEnd(e, rowIdx),   { passive: false });
+  if (S.gameConfig.innerCut) {
+    el.addEventListener('click', e => onInnerCutClick(e, rowIdx), { passive: false });
+  } else {
+    el.addEventListener('pointerdown',   e => onSwipeStart(e, rowIdx), { passive: false });
+    el.addEventListener('pointermove',   e => onSwipeMove(e, rowIdx),  { passive: false });
+    el.addEventListener('pointerup',     e => onSwipeEnd(e, rowIdx),   { passive: false });
+    el.addEventListener('pointercancel', e => onSwipeEnd(e, rowIdx),   { passive: false });
+  }
 }
 
 function onSwipeStart(e, rowIdx) {
@@ -1343,11 +1385,94 @@ function updateSwipeUI(rowIdx, direction, count) {
 function showCommitBar()  { document.getElementById('swipe-commit-bar').hidden = false; }
 
 function clearSwipe() {
+  if (S.swipe.rowIndex !== -1) {
+    const oldTotal = S.rows[S.swipe.rowIndex];
+    for (let i = 0; i < oldTotal; i++) {
+      const s = document.getElementById(`stick-${S.swipe.rowIndex}-${i}`);
+      if (s) s.classList.remove('selected');
+    }
+    const ov = document.getElementById(`overlay-${S.swipe.rowIndex}`);
+    if (ov) { ov.style.width = '0'; ov.style.left = ''; ov.style.right = ''; ov.style.background = ''; }
+    const rc = document.getElementById(`row-${S.swipe.rowIndex}`);
+    if (rc) rc.classList.remove('swipe-active', 'p1', 'p2');
+  }
   S.swipe.active = false; S.swipe.rowIndex = -1; S.swipe.direction = null; S.swipe.count = 0;
+  S.swipe.startStick = -1;
   document.getElementById('swipe-commit-bar').hidden = true;
-  document.querySelectorAll('.row-container').forEach(c => c.classList.remove('swipe-active', 'p1', 'p2'));
-  document.querySelectorAll('.game-stick').forEach(s => s.classList.remove('selected'));
-  document.querySelectorAll('.row-highlight-overlay').forEach(o => { o.style.width = '0'; });
+}
+
+// ════════════════════════════════════════════════
+//  INNER-CUT TAP MODE
+// ════════════════════════════════════════════════
+function onInnerCutClick(e, rowIdx) {
+  if (S.moveInProgress || !isMyTurn()) return;
+  e.preventDefault();
+
+  const wrap = document.getElementById(`stickwrap-${rowIdx}`);
+  if (!wrap) return;
+  const sticks = wrap.querySelectorAll('.game-stick');
+  let clickedIdx = -1;
+  sticks.forEach((s, i) => {
+    const r = s.getBoundingClientRect();
+    if (e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
+        e.clientY >= r.top  - 6 && e.clientY <= r.bottom + 6) {
+      clickedIdx = i;
+    }
+  });
+
+  if (clickedIdx === -1) {
+    clearSwipe(); return;
+  }
+
+  if (S.swipe.rowIndex !== -1 && S.swipe.rowIndex !== rowIdx) {
+    clearSwipe();
+  }
+
+  if (S.swipe.startStick === -1) {
+    S.swipe.active = true;
+    S.swipe.rowIndex = rowIdx;
+    S.swipe.startStick = clickedIdx;
+    S.swipe.count = 1;
+    S.swipe.direction = 'inner';
+    haptic('light'); soundSelect();
+    updateInnerCutUI(rowIdx, clickedIdx, clickedIdx);
+    showCommitBar();
+  } else if (S.swipe.rowIndex === rowIdx) {
+    const lo = Math.min(S.swipe.startStick, clickedIdx);
+    const hi = Math.max(S.swipe.startStick, clickedIdx);
+    S.swipe.count = hi - lo + 1;
+    S.swipe.direction = 'inner';
+    S.swipe.startStick = lo;
+    haptic('light');
+    updateInnerCutUI(rowIdx, lo, hi);
+    showCommitBar();
+  }
+}
+
+function updateInnerCutUI(rowIdx, lo, hi) {
+  const cpClass = S.currentPlayer === 0 ? 'p1' : 'p2';
+  const total = S.rows[rowIdx];
+  const container = document.getElementById(`row-${rowIdx}`);
+  if (!container) return;
+  container.className = container.className.replace(/swipe-active(\s+(p1|p2))?/, '').trim();
+  container.classList.add('swipe-active', cpClass);
+  for (let i = 0; i < total; i++) {
+    const stick = document.getElementById(`stick-${rowIdx}-${i}`);
+    if (!stick) continue;
+    stick.className = 'game-stick' + (i >= lo && i <= hi ? ' selected' : '');
+  }
+  const overlay = document.getElementById(`overlay-${rowIdx}`);
+  if (overlay) {
+    const leftPct  = (lo / total) * 100;
+    const widthPct = ((hi - lo + 1) / total) * 100;
+    overlay.className = `row-highlight-overlay ${cpClass}`;
+    overlay.style.left  = leftPct + '%';
+    overlay.style.right = 'auto';
+    overlay.style.width = widthPct + '%';
+    overlay.style.background = cpClass === 'p1' ? 'var(--accent-lo)' : 'var(--rose-lo)';
+  }
+  const confirmBtn = document.getElementById('btn-swipe-confirm');
+  if (confirmBtn) confirmBtn.textContent = `TAKE ${hi - lo + 1}`;
 }
 
 document.getElementById('btn-swipe-cancel').addEventListener('click',  () => { haptic('light'); clearSwipe(); });
@@ -1364,14 +1489,15 @@ document.getElementById('btn-swipe-confirm').addEventListener('click', () => {
 function commitMove(rowIdx, direction, count) {
   if (S.moveInProgress) return;
   if (S.isOnline) {
-    // Cleared when the server answers with new state or an error.
     sendWS({ type: 'make_move', move: { rowIndex: rowIdx, direction, count } });
     S.moveInProgress = true;
     renderBoard();
     return;
   }
+  // Capture startStick before clearSwipe resets it (clearSwipe already called by confirm handler, but animateRemove needs it)
+  const innerStart = S.swipe.startStick;
   S.moveInProgress = true;
-  animateRemove(rowIdx, direction, count, S.rows[rowIdx], () => {
+  animateRemove(rowIdx, direction, count, S.rows[rowIdx], innerStart, () => {
     S.rows[rowIdx] -= count; S.totalSticks -= count;
     renderBoard(); updateStickCount();
     if (S.totalSticks === 0) {
@@ -1386,10 +1512,15 @@ function commitMove(rowIdx, direction, count) {
   });
 }
 
-function animateRemove(rowIdx, direction, count, total, cb) {
+function animateRemove(rowIdx, direction, count, total, innerStart, cb) {
   for (let i = 0; i < total; i++) {
     const el = document.getElementById(`stick-${rowIdx}-${i}`);
-    const remove = (direction === 'left' && i < count) || (direction === 'right' && i >= total - count);
+    let remove;
+    if (direction === 'inner') {
+      remove = i >= innerStart && i < innerStart + count;
+    } else {
+      remove = (direction === 'left' && i < count) || (direction === 'right' && i >= total - count);
+    }
     if (remove && el) el.classList.add('removing');
   }
   setTimeout(cb, 320);
