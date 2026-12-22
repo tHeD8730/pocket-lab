@@ -92,6 +92,12 @@ html, body {
 }
 #user-menu-name { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 14px; padding: 4px 8px 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #user-menu-email { font-size: 12px; color: var(--fg2); padding: 0 8px 10px; border-bottom: 1px solid var(--border); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#admin-link {
+  display: block; text-align: center; text-decoration: none; margin-bottom: 8px;
+  padding: 9px 8px; background: var(--accent-lo); color: var(--accent); border-radius: 9px;
+  font-family: 'Syne', sans-serif; font-weight: 700; font-size: 13px;
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
 #btn-logout {
   width: 100%; padding: 9px 8px; border: none; background: var(--rose-lo);
   color: var(--rose); border-radius: 9px; cursor: pointer;
@@ -377,6 +383,12 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   -webkit-tap-highlight-color: transparent; transition: color 0.15s;
 }
 .game-topbar-icon:hover { color: var(--fg2); }
+#btn-end-game {
+  background: var(--rose-lo); border: none; color: var(--rose); cursor: pointer;
+  padding: 8px 12px; border-radius: 8px; white-space: nowrap; margin-left: auto;
+  font-family: 'Syne', sans-serif; font-weight: 700; font-size: 11px;
+  letter-spacing: 0.04em; text-transform: uppercase;
+}
 .sticks-remaining {
   font-family: 'Syne', sans-serif; font-weight: 800; font-size: 12px;
   letter-spacing: 0.1em; color: var(--fg2); text-transform: uppercase;
@@ -596,6 +608,7 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
       <div id="user-menu" hidden>
         <div id="user-menu-name"></div>
         <div id="user-menu-email"></div>
+        <a id="admin-link" href="/admin.html" hidden>Admin Panel</a>
         <button type="button" id="btn-logout">Sign Out</button>
       </div>
     </div>
@@ -781,6 +794,7 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   <div class="game-topbar">
     <div class="sticks-remaining"><span id="stick-count">16</span> STICKS</div>
     <span class="conn-badge online" id="conn-badge" hidden>ONLINE</span>
+    <button type="button" id="btn-end-game">End game</button>
     <button class="game-topbar-icon" id="btn-restart" title="Restart">⟳</button>
     <button class="game-topbar-icon" id="btn-settings-game" title="Settings">⚙</button>
   </div>
@@ -902,6 +916,17 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
     <div class="confirm-btns">
       <button class="btn btn-secondary" id="btn-restart-cancel">CANCEL</button>
       <button class="btn btn-danger"    id="btn-restart-ok">RESTART</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay-modal" id="end-confirm" hidden>
+  <div class="overlay-sheet" style="text-align:center">
+    <h2>End game?</h2>
+    <p id="end-confirm-text"></p>
+    <div class="confirm-btns">
+      <button class="btn btn-secondary" id="btn-end-cancel">KEEP PLAYING</button>
+      <button class="btn btn-danger"    id="btn-end-ok">END GAME</button>
     </div>
   </div>
 </div>
@@ -1122,6 +1147,7 @@ let _prevScreen = 'home';
 let _curScreen = 'home';
 function showScreen(name) {
   SCREENS.forEach(s => { document.getElementById('screen-' + s).hidden = s !== name; });
+  if (name !== 'game') document.getElementById('end-confirm').hidden = true;
   if (name !== _curScreen) { _prevScreen = _curScreen; _curScreen = name; }
 }
 
@@ -1152,7 +1178,8 @@ document.getElementById('launch-splitease').addEventListener('keydown', e => {
 // ════════════════════════════════════════════════
 //  LOBBY
 // ════════════════════════════════════════════════
-document.getElementById('mode-online').addEventListener('click', () => { haptic('light'); resetOnlineUI(); connectWS(); showScreen('online'); });
+function openOnline() { resetOnlineUI(); connectWS(); showScreen('online'); }
+document.getElementById('mode-online').addEventListener('click', () => { haptic('light'); openOnline(); });
 document.getElementById('mode-local').addEventListener('click',  () => { haptic('light'); S.isOnline = false; showScreen('setup'); });
 document.getElementById('btn-lobby-back').addEventListener('click', () => { haptic('light'); showScreen('home'); });
 document.getElementById('btn-howto-lobby').addEventListener('click', () => { haptic('light'); showScreen('howto'); document.getElementById('btn-howto-done').dataset.from = 'lobby'; });
@@ -1572,6 +1599,26 @@ document.getElementById('btn-restart-ok').addEventListener('click', () => {
 });
 
 // ════════════════════════════════════════════════
+//  END GAME
+// ════════════════════════════════════════════════
+document.getElementById('btn-end-game').addEventListener('click', () => {
+  haptic('light');
+  document.getElementById('end-confirm-text').textContent = S.isOnline
+    ? 'You will leave the room and this game will end for both players.'
+    : 'Your current game will be lost.';
+  document.getElementById('end-confirm').hidden = false;
+});
+document.getElementById('btn-end-cancel').addEventListener('click', () => { haptic('light'); document.getElementById('end-confirm').hidden = true; });
+document.getElementById('btn-end-ok').addEventListener('click', () => {
+  haptic('medium');
+  if (S.isOnline) { endOnline(); openOnline(); return; }
+  S.status = 'idle'; S.moveInProgress = false;
+  S.board = []; // a new board makes any pending move animation bail out
+  hideGameOverlays();
+  showScreen('setup');
+});
+
+// ════════════════════════════════════════════════
 //  HOW TO PLAY
 // ════════════════════════════════════════════════
 document.getElementById('btn-howto-done').addEventListener('click', () => {
@@ -1662,6 +1709,7 @@ async function initAuth() {
     document.getElementById('user-avatar').textContent = initials;
     document.getElementById('user-menu-name').textContent = currentUser.displayName;
     document.getElementById('user-menu-email').textContent = currentUser.email;
+    document.getElementById('admin-link').hidden = currentUser.role !== 'admin';
     return true;
   } catch {
     window.location.replace('/login.html');
