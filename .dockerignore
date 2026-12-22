@@ -1,0 +1,9 @@
+.git
+.idea
+.claude
+.DS_Store
+**/*.md
+data/
+server/stick-off
+server/stick-off-server
+server/pocket-lab

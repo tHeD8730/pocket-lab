@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PocketLab — Sign In</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg:        #0c0b10;
+  --surface:   #1b1826;
+  --surface2:  #231f33;
+  --border:    #2c2740;
+  --fg:        #ede9ff;
+  --fg2:       #9e98be;
+  --fg3:       #534e6e;
+  --accent:    #7c6af7;
+  --accent-lo: rgba(124,106,247,0.18);
+  --rose:      #f76a8e;
+  --rose-lo:   rgba(247,106,142,0.12);
+  --success:   #6af79b;
+  --radius:    18px;
+  --radius-sm: 11px;
+  color-scheme: dark;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: max(24px, env(safe-area-inset-top, 0px)) max(24px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 32px 24px;
+}
+.wordmark {
+  font-family: 'Syne', sans-serif; font-weight: 800;
+  font-size: 22px; letter-spacing: -0.03em; margin-bottom: 2px;
+}
+.wordmark em { font-style: normal; color: var(--accent); }
+.tagline {
+  font-family: 'Syne', sans-serif; font-weight: 600; font-size: 11px;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg3);
+  margin-bottom: 28px;
+}
+h2 { font-family: 'Syne', sans-serif; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.015em; margin-bottom: 6px; }
+.subtitle { color: var(--fg2); font-size: 0.875rem; margin-bottom: 24px; }
+
+.tabs {
+  display: flex; background: var(--surface2);
+  border-radius: var(--radius-sm); padding: 4px; gap: 4px; margin-bottom: 24px;
+}
+.tab {
+  flex: 1; padding: 10px; border: none; background: none; color: var(--fg2);
+  font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 0.04em;
+  border-radius: 8px; cursor: pointer; transition: all .15s;
+}
+.tab.active { background: var(--surface); color: var(--fg); box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+
+.form-group { margin-bottom: 16px; }
+label {
+  display: block; font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 600;
+  color: var(--fg2); margin-bottom: 6px; letter-spacing: .1em; text-transform: uppercase;
+}
+input {
+  width: 100%; background: var(--surface2); border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm); padding: 13px 14px; color: var(--fg);
+  font-family: 'Inter', sans-serif; font-size: 16px; outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-lo); }
+input::placeholder { color: var(--fg3); }
+.pw-wrap { position: relative; }
+.pw-wrap input { padding-right: 64px; }
+.pw-toggle {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--fg2); cursor: pointer;
+  font-family: 'Syne', sans-serif; font-size: 11px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase; padding: 6px 8px;
+}
+.hint { font-size: 12px; color: var(--fg3); margin-top: 6px; }
+
+.btn {
+  width: 100%; padding: 15px; min-height: 52px; background: var(--accent); color: #fff;
+  border: none; border-radius: var(--radius);
+  font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700;
+  letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer;
+  box-shadow: 0 4px 28px var(--accent-lo); transition: opacity .15s, transform .1s; margin-top: 8px;
+}
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+.error-msg {
+  background: var(--rose-lo); border: 1px solid rgba(247,106,142,.3); color: var(--rose);
+  border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.875rem; margin-bottom: 16px;
+}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="wordmark">Pocket<em>Lab</em></div>
+  <div class="tagline">Mini games &amp; apps</div>
+
+  <h2 id="form-title">Welcome back</h2>
+  <p class="subtitle" id="form-sub">Sign in to access your apps</p>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" id="tab-login" type="button" role="tab">Sign In</button>
+    <button class="tab" id="tab-register" type="button" role="tab">Create Account</button>
+  </div>
+
+  <div id="error-msg" class="error-msg" role="alert" hidden></div>
+
+  <form id="login-form" novalidate>
+    <div class="form-group">
+      <label for="login-email">Email</label>
+      <input type="email" id="login-email" placeholder="you@example.com" required maxlength="254" autocomplete="email">
+    </div>
+    <div class="form-group">
+      <label for="login-password">Password</label>
+      <div class="pw-wrap">
+        <input type="password" id="login-password" placeholder="••••••••" required maxlength="72" autocomplete="current-password">
+        <button type="button" class="pw-toggle" data-for="login-password">Show</button>
+      </div>
+    </div>
+    <button class="btn" type="submit" id="login-btn">Sign In</button>
+  </form>
+
+  <form id="register-form" hidden novalidate>
+    <div class="form-group">
+      <label for="reg-name">Display Name</label>
+      <input type="text" id="reg-name" placeholder="Your name" required autocomplete="name" minlength="2" maxlength="40">
+    </div>
+    <div class="form-group">
+      <label for="reg-email">Email</label>
+      <input type="email" id="reg-email" placeholder="you@example.com" required maxlength="254" autocomplete="email">
+    </div>
+    <div class="form-group">
+      <label for="reg-password">Password</label>
+      <div class="pw-wrap">
+        <input type="password" id="reg-password" placeholder="8–72 characters" required autocomplete="new-password" minlength="8" maxlength="72">
+        <button type="button" class="pw-toggle" data-for="reg-password">Show</button>
+      </div>
+      <div class="hint">At least 8 characters.</div>
+    </div>
+    <button class="btn" type="submit" id="reg-btn">Create Account</button>
+  </form>
+</div>
+
+<script>
+function safeNext() {
+  const n = new URLSearchParams(location.search).get('next') || '';
+  if (!n.startsWith('/') || n.startsWith('//') || n.startsWith('/\\')) return '/';
+  return n;
+}
+
+(async () => {
+  try {
+    const r = await fetch('/auth/me');
+    if (r.ok) location.replace(safeNext());
+  } catch {}
+})();
+
+const $ = id => document.getElementById(id);
+
+function switchTab(tab) {
+  const isLogin = tab === 'login';
+  $('tab-login').classList.toggle('active', isLogin);
+  $('tab-register').classList.toggle('active', !isLogin);
+  $('login-form').hidden = !isLogin;
+  $('register-form').hidden = isLogin;
+  $('form-title').textContent = isLogin ? 'Welcome back' : 'Create account';
+  $('form-sub').textContent = isLogin ? 'Sign in to access your apps' : 'Get started with PocketLab';
+  hideError();
+}
+$('tab-login').addEventListener('click', () => switchTab('login'));
+$('tab-register').addEventListener('click', () => switchTab('register'));
+
+document.querySelectorAll('.pw-toggle').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const input = $(btn.dataset.for);
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+  });
+});
+
+function showError(msg) { const el = $('error-msg'); el.textContent = msg; el.hidden = false; }
+function hideError() { $('error-msg').hidden = true; }
+
+async function submitAuth(url, payload) {
+  let r;
+  try {
+    r = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+  } catch {
+    showError('Network error, please try again');
+    return;
+  }
+  let data = null;
+  try { data = await r.json(); } catch {}
+  if (!r.ok) {
+    if (data && data.error) showError(data.error);
+    else if (r.status === 429) showError('Too many attempts, try again in a few minutes');
+    else showError(`Something went wrong (${r.status}), please try again`);
+    return;
+  }
+  location.replace(safeNext());
+}
+
+$('login-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideError();
+  const email = $('login-email').value.trim();
+  const password = $('login-password').value;
+  if (!email || !password) { showError('Enter your email and password'); return; }
+  const btn = $('login-btn');
+  btn.disabled = true; btn.textContent = 'Signing in…';
+  await submitAuth('/auth/login', { email, password });
+  btn.disabled = false; btn.textContent = 'Sign In';
+});
+
+$('register-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  hideError();
+  const displayName = $('reg-name').value.trim();
+  const email = $('reg-email').value.trim();
+  const password = $('reg-password').value;
+  if (displayName.length < 2) { showError('Display name must be at least 2 characters'); return; }
+  if (!$('reg-email').checkValidity() || !email) { showError('Enter a valid email address'); return; }
+  if (password.length < 8 || password.length > 72) { showError('Password must be 8–72 characters'); return; }
+  const btn = $('reg-btn');
+  btn.disabled = true; btn.textContent = 'Creating…';
+  await submitAuth('/auth/register', { email, displayName, password });
+  btn.disabled = false; btn.textContent = 'Create Account';
+});
+</script>
+</body>
+</html>
