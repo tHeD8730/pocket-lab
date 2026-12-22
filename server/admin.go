@@ -278,6 +278,9 @@ func handleAdminGroups(w http.ResponseWriter, r *http.Request, _ *User) {
 			out = append(out, g)
 		}
 	}
+	if err := dbRows.Err(); err != nil {
+		log.Printf("admin groups rows: %v", err)
+	}
 	jsonOK(w, out)
 }
 
@@ -389,6 +392,9 @@ func handleAdminAuditLog(w http.ResponseWriter, r *http.Request, _ *User) {
 		if err := dbRows.Scan(&e.ID, &e.ActorID, &e.Action, &e.TargetID, &e.Detail, &e.CreatedAt); err == nil {
 			out = append(out, e)
 		}
+	}
+	if err := dbRows.Err(); err != nil {
+		log.Printf("admin audit log rows: %v", err)
 	}
 	jsonOK(w, out)
 }
