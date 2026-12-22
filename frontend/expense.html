@@ -117,9 +117,17 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 
 /* SAVINGS CARD */
 .savings-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;display:flex;flex-direction:column;gap:14px}
-.savings-row{display:flex;justify-content:space-between;gap:8px}
-.savings-item{flex:1;text-align:center}
-.savings-num{font-family:'Syne',sans-serif;font-weight:800;font-size:18px;line-height:1;font-variant-numeric:tabular-nums}
+.savings-row{display:flex;flex-wrap:wrap;gap:16px 8px}
+.savings-item{flex:1;min-width:0;text-align:center}
+.savings-item.main{order:-1;flex-basis:100%}
+.savings-item.main .savings-num{font-size:28px}
+.savings-num{font-family:'Syne',sans-serif;font-weight:800;font-size:clamp(14px,4.4vw,18px);line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.amt-btn{display:block;width:100%;background:none;border:none;color:inherit;font:inherit;text-align:center;padding:4px 0;border-radius:8px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.amt-btn:not(:disabled){cursor:pointer}
+.amt-btn:focus-visible{outline:2px solid var(--accent)}
+.amt-btn span{display:block}
+.amt-btn:not(:disabled) .savings-lbl::after{content:'i';display:inline-block;width:13px;height:13px;margin-left:5px;border:1px solid var(--fg2);border-radius:50%;color:var(--fg2);font:italic 700 9px/11px Georgia,serif;letter-spacing:0;text-transform:none;text-align:center;vertical-align:1px}
+.amt-tip{position:fixed;z-index:400;background:var(--surface2);border:1px solid var(--accent);border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 8px 24px rgba(0,0,0,.5);pointer-events:none}
 .savings-lbl{font-family:'Syne',sans-serif;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3);margin-top:3px}
 .savings-pct{font-family:'Syne',sans-serif;font-weight:800;font-size:13px;padding:3px 10px;border-radius:12px;display:inline-block;margin-top:4px}
 
@@ -168,6 +176,12 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 .empty-state p{font-size:14px;line-height:1.6}
 
 /* LEGEND */
+.pie-wrap{position:relative;width:200px;max-width:100%;margin:0 auto}
+.pie-wrap canvas{display:block;width:100%}
+.pie-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.pie-center .amt-btn{width:auto}
+.pie-center-num{font-family:'Syne',sans-serif;font-weight:800;font-size:20px;line-height:1}
+.pie-note{font-size:12px;color:var(--fg2);text-align:center;margin-top:12px}
 .chart-legend{display:flex;flex-direction:column;gap:8px;margin-top:14px}
 .legend-row{display:flex;align-items:center;gap:10px}
 .legend-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
@@ -222,16 +236,13 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
     <div class="savings-card" id="savings-card">
       <div class="savings-row">
         <div class="savings-item">
-          <div class="savings-num" id="sv-income">—</div>
-          <div class="savings-lbl">Income</div>
+          <button type="button" class="amt-btn" disabled><span class="savings-num" id="sv-income">—</span><span class="savings-lbl">Income</span></button>
         </div>
         <div class="savings-item">
-          <div class="savings-num" id="sv-spent">—</div>
-          <div class="savings-lbl">Spent</div>
+          <button type="button" class="amt-btn" disabled><span class="savings-num" id="sv-spent">—</span><span class="savings-lbl">Spent</span></button>
         </div>
-        <div class="savings-item">
-          <div class="savings-num" id="sv-saved">—</div>
-          <div class="savings-lbl">Saved</div>
+        <div class="savings-item main">
+          <button type="button" class="amt-btn" disabled><span class="savings-num" id="sv-saved">—</span><span class="savings-lbl">Saved</span></button>
           <div class="savings-pct" id="sv-pct"></div>
         </div>
       </div>
@@ -241,7 +252,11 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
   <div class="section">
     <div class="section-title">Breakdown</div>
     <div class="card" style="padding:20px">
-      <canvas id="pie-canvas" width="200" height="200" style="display:block;margin:0 auto;max-width:200px;width:100%"></canvas>
+      <div class="pie-wrap" id="pie-wrap">
+        <canvas id="pie-canvas" width="400" height="400"></canvas>
+        <div class="pie-center"><button type="button" class="amt-btn" disabled><span class="pie-center-num" id="pie-center-num"></span><span class="savings-lbl" id="pie-center-lbl"></span></button></div>
+      </div>
+      <div class="pie-note" id="pie-note" hidden></div>
       <div id="pie-empty" class="empty-state" hidden><div class="e-icon">📊</div><p>No expenses yet for this period.</p></div>
       <div class="chart-legend" id="chart-legend"></div>
     </div>
@@ -466,6 +481,7 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
   </div>
 </div>
 
+<div class="amt-tip" id="amt-tip" role="status" hidden></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -618,15 +634,26 @@ function applyRecurring(){
 }
 
 // ════ PERIOD UTILS ════
+// Calendar months: 1 is this month so far, 3 is this month plus the previous two.
 function periodRange(months){
   const to=new Date();to.setHours(23,59,59,999);
-  const from=new Date(to);from.setMonth(from.getMonth()-months);from.setHours(0,0,0,0);
-  return{from,to};
+  return{from:new Date(to.getFullYear(),to.getMonth()-months+1,1),to};
 }
 function inRange(date,from,to){const d=parseLocalDate(date);return d>=from&&d<=to}
 
 // ════ FORMAT ════
-function fmt(n){return currency+Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function fmt(n){return (n<0?'-':'')+currency+Math.abs(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+
+// Short form for narrow tiles: lakh/crore for rupees, K/M/B otherwise.
+function fmtShort(n){
+  const abs=Math.abs(n),sign=n<0?'-':'';
+  const units=currency==='₹'?[[1e7,'Cr'],[1e5,'L']]:[[1e9,'B'],[1e6,'M'],[1e5,'K',1e3]];
+  const u=units.find(([min])=>abs>=min);
+  if(!u)return sign+currency+Math.trunc(abs).toLocaleString('en-IN');
+  const size=u[2]||u[0];
+  return sign+currency+(Math.trunc(abs/(size/100))/100).toLocaleString('en-IN')+u[1];
+}
+function fmtPct(part,whole){const p=part/whole*100;return p>0&&p<1?'<1%':Math.round(p)+'%'}
 
 // ════ TOAST ════
 let _tt;
@@ -679,6 +706,40 @@ document.querySelectorAll('#dash-period-pills .period-pill').forEach(p=>{
   });
 });
 
+// Shows an amount in short form; when that hides digits, its button reveals the exact value.
+function setAmount(id,n){
+  const el=document.getElementById(id),btn=el.closest('.amt-btn');
+  el.textContent=fmtShort(n);
+  btn.disabled=Math.abs(n)<1e5&&Number.isInteger(n);
+  btn.dataset.exact=fmt(n);
+  if(btn.disabled)btn.removeAttribute('aria-label');
+  else btn.setAttribute('aria-label',`${el.nextElementSibling.textContent}: ${fmt(n)}`);
+}
+
+const amtTip=document.getElementById('amt-tip');
+function hideAmtTip(){amtTip.hidden=true}
+function showAmtTip(btn){
+  amtTip.textContent=btn.dataset.exact;
+  amtTip.hidden=false;
+  const b=btn.getBoundingClientRect(),t=amtTip.getBoundingClientRect();
+  amtTip.style.left=Math.max(8,Math.min(innerWidth-t.width-8,b.left+b.width/2-t.width/2))+'px';
+  amtTip.style.top=(b.top-t.height-6>=8?b.top-t.height-6:b.bottom+6)+'px';
+}
+document.querySelectorAll('.amt-btn').forEach(btn=>{
+  let hold;
+  const cancelHold=()=>clearTimeout(hold);
+  btn.addEventListener('pointerdown',()=>{cancelHold();hold=setTimeout(()=>showAmtTip(btn),400)});
+  ['pointerup','pointercancel','pointerleave'].forEach(e=>btn.addEventListener(e,cancelHold));
+  btn.addEventListener('click',()=>showAmtTip(btn));
+  btn.addEventListener('contextmenu',e=>e.preventDefault());
+  btn.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')showAmtTip(btn)});
+  btn.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')hideAmtTip()});
+  btn.addEventListener('blur',hideAmtTip);
+});
+document.addEventListener('pointerdown',hideAmtTip,true);
+document.addEventListener('scroll',hideAmtTip,true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideAmtTip()});
+
 function renderDash(){
   const{from,to}=periodRange(dashPeriod);
   const filtered=txns.filter(t=>inRange(t.date,from,to));
@@ -692,12 +753,12 @@ function renderDash(){
   const saved=incomeInPeriod-spent;
   const pct=incomeInPeriod>0?Math.round(saved/incomeInPeriod*100):null;
 
-  document.getElementById('sv-income').textContent=fmt(incomeInPeriod);
+  setAmount('sv-income',incomeInPeriod);
   document.getElementById('sv-income').style.color='var(--fg)';
-  document.getElementById('sv-spent').textContent=fmt(spent);
+  setAmount('sv-spent',spent);
   document.getElementById('sv-spent').style.color='var(--rose)';
   const svEl=document.getElementById('sv-saved');
-  svEl.textContent=fmt(saved);
+  setAmount('sv-saved',saved);
   svEl.style.color=saved>=0?'var(--success)':'var(--rose)';
   const pctEl=document.getElementById('sv-pct');
   if(pct!==null){
@@ -706,16 +767,21 @@ function renderDash(){
     pctEl.style.color=pct>=0?'var(--success)':'var(--rose)';
   }else{pctEl.textContent='';}
 
-  drawPie(filtered);
+  hideAmtTip();
+  drawPie(filtered,incomeInPeriod);
   renderBudgetAlerts(filtered);
 }
 
-function drawPie(filtered){
+const LEFT_COLOR='#3a3550';
+// Income is the 100% baseline; without income, shares fall back to total spending.
+function drawPie(filtered,incomeTotal){
   const canvas=document.getElementById('pie-canvas');
+  const wrapEl=document.getElementById('pie-wrap');
+  const noteEl=document.getElementById('pie-note');
   const emptyEl=document.getElementById('pie-empty');
   const legendEl=document.getElementById('chart-legend');
   const ctx=canvas.getContext('2d');
-  const W=canvas.width,H=canvas.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-6,r=R*0.55;
+  const W=canvas.width,H=canvas.height,cx=W/2,cy=H/2,R=Math.min(W,H)/2-12,r=R*0.55;
 
   ctx.clearRect(0,0,W,H);
   legendEl.innerHTML='';
@@ -725,16 +791,34 @@ function drawPie(filtered){
   const total=Object.values(totals).reduce((s,v)=>s+v,0);
 
   if(total===0){
-    canvas.hidden=true;emptyEl.hidden=false;return;
+    wrapEl.hidden=true;noteEl.hidden=true;emptyEl.hidden=false;return;
   }
-  canvas.hidden=false;emptyEl.hidden=true;
+  wrapEl.hidden=false;emptyEl.hidden=true;
+
+  const hasIncome=incomeTotal>0;
+  const base=hasIncome?incomeTotal:total;
+  const left=base-total;
+  const ring=Math.max(base,total); // overspending fills the whole ring
+  const slices=Object.entries(totals).sort((a,b)=>b[1]-a[1]).map(([name,val])=>({name,val,color:CAT_COLORS[name]||'#9e98be'}));
+  if(left>=0.01)slices.push({name:'Left from income',val:left,color:LEFT_COLOR});
+
+  const centerEl=document.getElementById('pie-center-num');
+  document.getElementById('pie-center-lbl').textContent=hasIncome?'of income':'Spent';
+  setAmount('pie-center-num',total);
+  if(hasIncome){
+    centerEl.textContent=fmtPct(total,base);
+    centerEl.closest('.amt-btn').disabled=true;
+    centerEl.closest('.amt-btn').removeAttribute('aria-label');
+  }
+  noteEl.hidden=hasIncome&&left>-0.01;
+  noteEl.textContent=hasIncome?`You spent ${fmt(-left)} more than your income.`:'No income added for this period, so shares are of total spending.';
 
   let angle=-Math.PI/2;
-  Object.entries(totals).forEach(([cat,val])=>{
-    const sweep=val/total*Math.PI*2;
+  slices.forEach(({val,color})=>{
+    const sweep=val/ring*Math.PI*2;
     ctx.beginPath();ctx.moveTo(cx,cy);
     ctx.arc(cx,cy,R,angle,angle+sweep);
-    ctx.closePath();ctx.fillStyle=CAT_COLORS[cat]||'#9e98be';ctx.fill();
+    ctx.closePath();ctx.fillStyle=color;ctx.fill();
     angle+=sweep;
   });
 
@@ -743,9 +827,9 @@ function drawPie(filtered){
   ctx.fillStyle='#1b1826';ctx.fill();
 
   // legend
-  Object.entries(totals).sort((a,b)=>b[1]-a[1]).forEach(([cat,val])=>{
+  slices.forEach(({name,val,color})=>{
     const row=document.createElement('div');row.className='legend-row';
-    row.innerHTML=`<div class="legend-dot" style="background:${CAT_COLORS[cat]||'#9e98be'}"></div><div class="legend-name">${esc(cat)}</div><div class="legend-amt">${fmt(val)}</div><div class="legend-pct">${Math.round(val/total*100)}%</div>`;
+    row.innerHTML=`<div class="legend-dot" style="background:${color}"></div><div class="legend-name">${esc(name)}</div><div class="legend-amt">${fmt(val)}</div><div class="legend-pct">${fmtPct(val,base)}</div>`;
     legendEl.appendChild(row);
   });
 }
