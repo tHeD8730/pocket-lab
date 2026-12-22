@@ -273,7 +273,6 @@ let statsInterval = null;
 let searchTimeout = null;
 let resetTargetId = null;
 let usersCache = [];
-let maintenanceOn = false;
 
 // ── AUTH GUARD ───────────────────────────────────────────────────────────────
 async function init() {
@@ -317,7 +316,9 @@ function switchTab(tab) {
 async function loadStats() {
   try {
     const r = await fetch('/admin/stats', { credentials: 'include' });
+    if (!r.ok) return;
     const d = await r.json();
+    document.getElementById('maintenance-toggle').checked = d.maintenance;
     document.getElementById('s-total').textContent = d.totalUsers;
     document.getElementById('s-active').textContent = d.activeUsers;
     document.getElementById('s-banned').textContent = d.bannedUsers;
@@ -476,7 +477,8 @@ async function clearBroadcast() {
 // ── MAINTENANCE ──────────────────────────────────────────────────────────────
 async function toggleMaintenance() {
   const on = document.getElementById('maintenance-toggle').checked;
-  await api('/admin/maintenance', { enabled: on });
+  const r = await api('/admin/maintenance', { enabled: on });
+  if (r.error) document.getElementById('maintenance-toggle').checked = !on;
 }
 
 // ── AUDIT LOG ────────────────────────────────────────────────────────────────

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -73,6 +75,12 @@ type responseWriter struct {
 func (rw *responseWriter) WriteHeader(code int) {
 	rw.status = code
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+// Hijack is required for WebSocket upgrades, which type-assert http.Hijacker on the writer.
+func (rw *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	rw.status = http.StatusSwitchingProtocols
+	return http.NewResponseController(rw.ResponseWriter).Hijack()
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -150,8 +158,9 @@ func maintenanceMiddleware(next http.Handler) http.Handler {
 		on := maintenanceMode
 		maintenanceMu.RUnlock()
 		if on {
-			// Allow admin and health through.
-			if strings.HasPrefix(r.URL.Path, "/admin/") || r.URL.Path == "/health" || r.URL.Path == "/auth/login" {
+			// A signed-out admin must still be able to log in and turn maintenance off.
+			switch p := r.URL.Path; {
+			case strings.HasPrefix(p, "/admin/"), p == "/health", p == "/login.html", p == "/auth/login", p == "/auth/logout":
 				next.ServeHTTP(w, r)
 				return
 			}

@@ -171,6 +171,11 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   margin-top: -2px;
 }
 
+.broadcast-banner {
+  background: var(--amber-lo); border: 1px solid var(--amber); border-radius: var(--radius-sm);
+  padding: 10px 14px; margin-bottom: 16px; font-size: 13px; flex-shrink: 0; overflow-wrap: anywhere;
+}
+
 /* Section label */
 .section-label {
   font-family: 'Syne', sans-serif; font-weight: 600;
@@ -420,11 +425,11 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
 .my-turn-indicator.inactive { background: var(--surface2); color: var(--fg3); border: 1px solid var(--border); }
 
 /* Board */
-.board { display: flex; flex-direction: column; gap: 10px; flex: 1; justify-content: center; padding-bottom: 10px; }
+.board { display: flex; flex-direction: column; gap: clamp(4px, 1.2vh, 10px); flex: 1; min-height: 0; justify-content: center; padding-bottom: 10px; }
 .row-container {
   position: relative; border-radius: var(--radius); overflow: hidden;
   background: var(--surface); border: 1.5px solid var(--border);
-  min-height: 64px; transition: border-color 0.15s, box-shadow 0.15s;
+  flex: 1 1 0; min-height: 26px; max-height: 64px; transition: border-color 0.15s, box-shadow 0.15s;
   touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .row-container.empty { opacity: 0.22; pointer-events: none; }
@@ -442,24 +447,17 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
 .row-hint.right { right: 8px; }
 .row-container.my-turn-active .row-hint { opacity: 1; }
 .row-sticks-wrap {
+  position: absolute; inset: 0; z-index: 1;
   display: flex; align-items: center; justify-content: center;
-  gap: 6px; padding: 12px 28px; min-height: 64px; flex-wrap: wrap;
-  position: relative; z-index: 1;
+  gap: clamp(3px, 1.4vw, 6px); padding: 0 28px;
 }
-.row-highlight-overlay {
-  position: absolute; top: 0; bottom: 0; width: 0;
-  pointer-events: none; z-index: 0; transition: none;
-}
-.row-highlight-overlay.left  { left: 0;  background: linear-gradient(to right, var(--accent-lo), transparent); }
-.row-highlight-overlay.right { right: 0; background: linear-gradient(to left,  var(--accent-lo), transparent); }
-.row-highlight-overlay.p2.left  { background: linear-gradient(to right, var(--rose-lo), transparent); }
-.row-highlight-overlay.p2.right { background: linear-gradient(to left,  var(--rose-lo), transparent); }
 .game-stick {
-  width: 10px; height: 46px; border-radius: 5px;
+  flex: 0 1 10px; min-width: 3px; height: 72%; max-height: 46px; border-radius: 5px;
   background: var(--stick); box-shadow: 0 1px 6px var(--stick-sh);
   transition: background 0.1s, transform 0.1s;
-  flex-shrink: 0; position: relative; z-index: 2;
+  position: relative; z-index: 2;
 }
+.game-stick.gone { visibility: hidden; }
 .game-stick.selected {
   background: var(--stick-hi);
   box-shadow: 0 0 10px rgba(255,224,160,0.5);
@@ -482,7 +480,8 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   display: flex; gap: 10px; flex-shrink: 0;
   padding-bottom: 6px; transition: opacity 0.2s, transform 0.2s;
 }
-.swipe-commit-bar[hidden] { display: none !important; }
+/* Keeps its space while hidden so the board does not jump when a selection starts. */
+#swipe-commit-bar[hidden] { display: flex !important; visibility: hidden; }
 .swipe-commit-bar .btn { font-size: 14px; min-height: 50px; }
 
 /* ════════════════════════════════════════
@@ -602,6 +601,8 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
     </div>
   </div>
 
+  <div class="broadcast-banner" id="broadcast-banner" role="status" hidden></div>
+
   <div class="section-label">Apps</div>
 
   <div class="app-grid">
@@ -680,6 +681,22 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
       <label for="online-name-create" class="label">Your name</label>
       <input class="text-input" id="online-name-create" type="text" placeholder="Enter name" maxlength="18" autocomplete="off">
     </div>
+    <div id="create-config" style="display:flex;flex-direction:column;gap:16px;margin-bottom:20px">
+  <div class="input-group">
+    <label for="create-rows" class="label">Number of rows</label>
+    <div style="display:flex;align-items:center;gap:14px">
+      <input type="range" id="create-rows" data-cfg="rows" min="4" max="11" value="4" style="flex:1;accent-color:var(--accent)">
+      <span data-cfg="rows-value" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--accent);min-width:28px;text-align:right">4</span>
+    </div>
+  </div>
+  <div class="input-group">
+    <div class="setting-row">
+      <span class="setting-label">Inner cut</span>
+      <label class="toggle"><input type="checkbox" data-cfg="inner-cut" aria-label="Inner cut"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+    </div>
+    <div style="font-size:12px;color:var(--fg3)">Take adjacent sticks from anywhere in a row. Gaps stay, and you can't take across one.</div>
+  </div>
+    </div>
     <button class="btn btn-primary" id="btn-create-room">CREATE ROOM</button>
     <div id="create-waiting" hidden style="margin-top:20px;display:flex;flex-direction:column;gap:16px">
       <div class="room-code-display">
@@ -742,20 +759,18 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
     </div>
   </div>
   <div class="input-group">
-    <div class="label" style="margin-bottom:0">Number of rows</div>
-    <div style="display:flex;align-items:center;gap:14px;margin-top:4px">
-      <input type="range" id="rows-slider" min="4" max="11" value="4"
-             style="flex:1;accent-color:var(--accent)">
-      <span id="rows-value" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--accent);min-width:28px;text-align:right">4</span>
+    <label for="setup-rows" class="label">Number of rows</label>
+    <div style="display:flex;align-items:center;gap:14px">
+      <input type="range" id="setup-rows" data-cfg="rows" min="4" max="11" value="4" style="flex:1;accent-color:var(--accent)">
+      <span data-cfg="rows-value" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--accent);min-width:28px;text-align:right">4</span>
     </div>
-    <div style="font-size:12px;color:var(--fg3);margin-top:2px">Rows will be 1, 3, 5… up to 2×rows−1 sticks</div>
   </div>
   <div class="input-group">
     <div class="setting-row">
-      <span class="setting-label">Inner cut allowed</span>
-      <label class="toggle"><input type="checkbox" id="toggle-inner-cut"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+      <span class="setting-label">Inner cut</span>
+      <label class="toggle"><input type="checkbox" data-cfg="inner-cut" aria-label="Inner cut"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
     </div>
-    <div style="font-size:12px;color:var(--fg3);margin-top:4px">Remove any contiguous sticks from a row, not just from an end.</div>
+    <div style="font-size:12px;color:var(--fg3)">Take adjacent sticks from anywhere in a row. Gaps stay, and you can't take across one.</div>
   </div>
   <div style="flex:1;min-height:12px"></div>
   <button class="btn btn-primary" id="btn-start" disabled>START GAME</button>
@@ -809,6 +824,20 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
     <button class="fp-btn" data-fp2="1">● P2<div class="fp-name" id="ag-name-1">P2</div></button>
     <button class="fp-btn active" data-fp2="random">🎲<div class="fp-name">Random</div></button>
   </div>
+  <div class="input-group">
+    <label for="again-rows" class="label">Number of rows</label>
+    <div style="display:flex;align-items:center;gap:14px">
+      <input type="range" id="again-rows" data-cfg="rows" min="4" max="11" value="4" style="flex:1;accent-color:var(--accent)">
+      <span data-cfg="rows-value" style="font-family:'Syne',sans-serif;font-weight:800;font-size:22px;color:var(--accent);min-width:28px;text-align:right">4</span>
+    </div>
+  </div>
+  <div class="input-group">
+    <div class="setting-row">
+      <span class="setting-label">Inner cut</span>
+      <label class="toggle"><input type="checkbox" data-cfg="inner-cut" aria-label="Inner cut"><div class="toggle-track"></div><div class="toggle-thumb"></div></label>
+    </div>
+    <div style="font-size:12px;color:var(--fg3)">Take adjacent sticks from anywhere in a row. Gaps stay, and you can't take across one.</div>
+  </div>
   <div style="flex:1;min-height:12px"></div>
   <button class="btn btn-primary" id="btn-again-start">START</button>
 </div>
@@ -833,8 +862,8 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   </div>
   <div class="howto-rules">
     <div class="howto-rule"><div class="howto-num">1</div><p><strong>Touch a row</strong> to begin.</p></div>
-    <div class="howto-rule"><div class="howto-num">2</div><p><strong>Swipe inward from either end</strong> to choose how many sticks to remove. Highlighted sticks show your selection.</p></div>
-    <div class="howto-rule"><div class="howto-num">3</div><p><strong>Corner mode:</strong> take from one end. <strong>Inner cut mode:</strong> take any contiguous run from a row.</p></div>
+    <div class="howto-rule"><div class="howto-num">2</div><p><strong>Swipe inward from either end</strong> (or, with inner cut, drag across sticks) to choose how many sticks to remove. Highlighted sticks show your selection.</p></div>
+    <div class="howto-rule"><div class="howto-num">3</div><p><strong>One row, no gaps.</strong> Normally you take from an end. With <strong>inner cut</strong> on, you can take adjacent sticks from anywhere in the row.</p></div>
     <div class="howto-rule"><div class="howto-num">4</div><p><strong>Last stick loses.</strong> Whoever takes the very last stick loses the game.</p></div>
   </div>
   <button class="btn btn-primary" id="btn-howto-done">GOT IT</button>
@@ -885,7 +914,7 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
 //  STATE
 // ════════════════════════════════════════════════
 const S = {
-  rows: [1,3,5,7], totalSticks: 16,
+  board: [], innerCut: false, totalSticks: 0,
   currentPlayer: 0,
   status: 'idle', // idle | playing | finished
   winner: -1, loser: -1,
@@ -895,8 +924,8 @@ const S = {
   isOnline: false,
   myPlayerIdx: -1,
   settings: { sound: false, haptics: true },
-  gameConfig: { rows: 4, innerCut: false },
-  swipe: { active: false, rowIndex: -1, direction: null, count: 0, startX: 0, startStick: -1 },
+  gameConfig: { rows: 4, innerCut: false }, // rules for the next game; board/innerCut above are the current one
+  swipe: { rowIndex: -1, start: 0, count: 0, anchor: -1, direction: null, startX: 0, dragging: false },
 };
 
 // ════════════════════════════════════════════════
@@ -947,6 +976,7 @@ function resetOnlineUI() {
   currentRoomCode = '';
   document.getElementById('btn-create-room').disabled = false;
   document.getElementById('btn-create-room').hidden = false;
+  document.getElementById('create-config').hidden = false;
   document.getElementById('btn-join-room').disabled = false;
   document.getElementById('create-waiting').hidden = true;
 }
@@ -976,6 +1006,7 @@ function handleServerMsg(msg) {
       S.myPlayerIdx = 0;
       document.getElementById('display-room-code').textContent = msg.roomCode;
       document.getElementById('btn-create-room').hidden = true;
+      document.getElementById('create-config').hidden = true;
       document.getElementById('create-waiting').hidden = false;
       break;
     case 'room_joined':
@@ -993,6 +1024,7 @@ function handleServerMsg(msg) {
         hideGameOverlays();
         document.getElementById('display-room-code').textContent = currentRoomCode;
         document.getElementById('btn-create-room').hidden = true;
+        document.getElementById('create-config').hidden = true;
         document.getElementById('create-waiting').hidden = false;
         document.getElementById('tab-create').click();
         showScreen('online');
@@ -1015,7 +1047,7 @@ function handleServerMsg(msg) {
 
 function applyServerState(state) {
   if (!state) return;
-  S.rows = [...state.rows];
+  S.board = state.board; S.innerCut = state.innerCut;
   S.totalSticks = state.totalSticks;
   S.currentPlayer = state.currentPlayer;
   S.status = state.status === 'playing' ? 'playing' : state.status === 'finished' ? 'finished' : 'idle';
@@ -1077,10 +1109,8 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
-function buildRows(n) {
-  const rows = [];
-  for (let i = 0; i < n; i++) rows.push(2 * i + 1);
-  return rows;
+function buildBoard(n) {
+  return Array.from({ length: n }, (_, i) => Array(2 * i + 1).fill(true));
 }
 
 // ════════════════════════════════════════════════
@@ -1151,7 +1181,7 @@ document.getElementById('btn-create-room').addEventListener('click', () => {
   haptic('medium'); soundSelect();
   if (!ws) connectWS();
   S.isOnline = true; S.myPlayerIdx = 0;
-  sendWS({ type: 'create_room', playerName: name });
+  sendWS({ type: 'create_room', playerName: name, rows: S.gameConfig.rows, innerCut: S.gameConfig.innerCut });
   document.getElementById('btn-create-room').disabled = true;
 });
 
@@ -1208,14 +1238,17 @@ document.querySelectorAll('.fp-btn[data-fp]').forEach(btn => {
   });
 });
 
-document.getElementById('rows-slider').addEventListener('input', function() {
-  S.gameConfig.rows = parseInt(this.value);
-  document.getElementById('rows-value').textContent = this.value;
-});
-
-document.getElementById('toggle-inner-cut').addEventListener('change', function() {
-  S.gameConfig.innerCut = this.checked;
-});
+function syncGameConfig() {
+  document.querySelectorAll('[data-cfg="rows"]').forEach(el => { el.value = S.gameConfig.rows; });
+  document.querySelectorAll('[data-cfg="rows-value"]').forEach(el => { el.textContent = S.gameConfig.rows; });
+  document.querySelectorAll('[data-cfg="inner-cut"]').forEach(el => { el.checked = S.gameConfig.innerCut; });
+}
+document.querySelectorAll('[data-cfg="rows"]').forEach(el => el.addEventListener('input', () => {
+  S.gameConfig.rows = Number(el.value); syncGameConfig();
+}));
+document.querySelectorAll('[data-cfg="inner-cut"]').forEach(el => el.addEventListener('change', () => {
+  S.gameConfig.innerCut = el.checked; syncGameConfig();
+}));
 
 btnStart.addEventListener('click', () => {
   haptic('medium'); soundSelect();
@@ -1235,8 +1268,9 @@ function resolveFirst() {
 }
 
 function startLocalGame(firstPlayer) {
-  S.rows = buildRows(S.gameConfig.rows);
-  S.totalSticks = S.rows.reduce((a, b) => a + b, 0);
+  S.board = buildBoard(S.gameConfig.rows);
+  S.innerCut = S.gameConfig.innerCut;
+  S.totalSticks = S.gameConfig.rows ** 2;
   S.status = 'playing'; S.winner = -1; S.loser = -1;
   S.moveInProgress = false;
   S.currentPlayer = firstPlayer !== undefined ? firstPlayer : resolveFirst();
@@ -1258,272 +1292,175 @@ function isMyTurn() {
 function renderBoard() {
   const board = document.getElementById('board');
   board.innerHTML = '';
-  const cpClass = S.currentPlayer === 0 ? 'p1' : 'p2';
+  const canPlay = isMyTurn() && !S.moveInProgress && S.status === 'playing';
 
-  S.rows.forEach((count, rowIdx) => {
+  S.board.forEach((row, rowIdx) => {
+    const count = row.filter(Boolean).length;
     const container = document.createElement('div');
-    container.className = 'row-container';
-    container.dataset.row = rowIdx;
+    container.className = 'row-container ' + (count === 0 ? 'empty' : canPlay ? 'my-turn-active' : 'not-my-turn');
     container.id = `row-${rowIdx}`;
-
-    if (count === 0) {
-      container.classList.add('empty');
-    } else if (!isMyTurn() || S.moveInProgress) {
-      container.classList.add('not-my-turn');
-    } else {
-      container.classList.add('my-turn-active');
-    }
-
-    const hintL = document.createElement('div'); hintL.className = 'row-hint left';
-    const hintR = document.createElement('div'); hintR.className = 'row-hint right';
-    if (S.gameConfig.innerCut) {
-      hintL.textContent = '← tap'; hintR.textContent = 'tap →';
-    } else {
-      hintL.textContent = '← swipe'; hintR.textContent = 'swipe →';
-    }
-
-    const overlay = document.createElement('div');
-    overlay.className = `row-highlight-overlay ${cpClass}`;
-    overlay.id = `overlay-${rowIdx}`;
 
     const wrap = document.createElement('div');
     wrap.className = 'row-sticks-wrap';
-    wrap.id = `stickwrap-${rowIdx}`;
-
     if (count === 0) {
       const dash = document.createElement('div'); dash.className = 'row-empty-line'; wrap.appendChild(dash);
     } else {
-      for (let i = 0; i < count; i++) {
+      row.forEach((present, i) => {
+        if (!present && !S.innerCut) return;
         const stick = document.createElement('div');
-        stick.className = 'game-stick'; stick.id = `stick-${rowIdx}-${i}`;
+        stick.className = 'game-stick' + (present ? '' : ' gone');
+        stick.dataset.i = i;
         wrap.appendChild(stick);
-      }
+      });
+    }
+    container.appendChild(wrap);
+
+    if (!S.innerCut && count <= 11) {
+      const hintL = document.createElement('div'); hintL.className = 'row-hint left';  hintL.textContent = '← swipe';
+      const hintR = document.createElement('div'); hintR.className = 'row-hint right'; hintR.textContent = 'swipe →';
+      container.append(hintL, hintR);
     }
 
     const lbl = document.createElement('div');
     lbl.className = 'row-count-label'; lbl.textContent = count || '';
+    container.appendChild(lbl);
 
-    container.appendChild(hintL); container.appendChild(hintR);
-    container.appendChild(overlay); container.appendChild(wrap); container.appendChild(lbl);
-
-    if (count > 0 && isMyTurn() && !S.moveInProgress) attachSwipeHandlers(container, rowIdx);
+    if (count > 0 && canPlay) attachSwipeHandlers(container, rowIdx);
     board.appendChild(container);
   });
 }
 
 // ════════════════════════════════════════════════
-//  SWIPE / TAP GESTURE
+//  STICK SELECTION
 // ════════════════════════════════════════════════
 function attachSwipeHandlers(el, rowIdx) {
-  if (S.gameConfig.innerCut) {
-    el.addEventListener('click', e => onInnerCutClick(e, rowIdx), { passive: false });
-  } else {
-    el.addEventListener('pointerdown',   e => onSwipeStart(e, rowIdx), { passive: false });
-    el.addEventListener('pointermove',   e => onSwipeMove(e, rowIdx),  { passive: false });
-    el.addEventListener('pointerup',     e => onSwipeEnd(e, rowIdx),   { passive: false });
-    el.addEventListener('pointercancel', e => onSwipeEnd(e, rowIdx),   { passive: false });
-  }
+  el.addEventListener('pointerdown',   e => onSwipeStart(e, rowIdx));
+  el.addEventListener('pointermove',   e => onSwipeMove(e, rowIdx));
+  el.addEventListener('pointerup',     onSwipeEnd);
+  el.addEventListener('pointercancel', onSwipeEnd);
+}
+
+function rowSticks(rowIdx) {
+  return [...document.querySelectorAll(`#row-${rowIdx} .game-stick:not(.gone)`)];
+}
+
+function stickX(el) {
+  const r = el.getBoundingClientRect();
+  return r.left + r.width / 2;
+}
+
+function nearestStick(rowIdx, x) {
+  const el = rowSticks(rowIdx).reduce((a, b) => Math.abs(stickX(b) - x) < Math.abs(stickX(a) - x) ? b : a);
+  return Number(el.dataset.i);
+}
+
+// Selects from the anchor towards `to`, stopping at the first gap.
+function selectFromAnchor(rowIdx, to) {
+  const row = S.board[rowIdx], anchor = S.swipe.anchor, step = to < anchor ? -1 : 1;
+  let end = anchor;
+  while (end !== to && row[end + step]) end += step;
+  setSelection(rowIdx, Math.min(anchor, end), Math.abs(end - anchor) + 1);
+}
+
+function selectFromEnd(rowIdx, count) {
+  const row = S.board[rowIdx];
+  setSelection(rowIdx, S.swipe.direction === 'left' ? row.indexOf(true) : row.lastIndexOf(true) - count + 1, count);
 }
 
 function onSwipeStart(e, rowIdx) {
-  if (S.moveInProgress || !isMyTurn()) return;
+  if (S.moveInProgress || !isMyTurn() || S.swipe.dragging) return;
   e.preventDefault();
-  if (S.swipe.rowIndex !== -1 && S.swipe.rowIndex !== rowIdx) clearSwipe();
+  if (S.swipe.rowIndex !== rowIdx) clearSwipe();
   e.currentTarget.setPointerCapture(e.pointerId);
-  const rect = e.currentTarget.getBoundingClientRect();
-  const isLeft = (e.clientX - rect.left) < rect.width / 2;
-  S.swipe.active = true; S.swipe.rowIndex = rowIdx;
-  S.swipe.startX = e.clientX; S.swipe.direction = isLeft ? 'left' : 'right';
-  S.swipe.count = 1;
+  S.swipe.dragging = true;
   haptic('light'); soundSelect();
-  updateSwipeUI(rowIdx, S.swipe.direction, 1);
+  if (S.innerCut) {
+    const i = nearestStick(rowIdx, e.clientX);
+    // A second tap extends a single selected stick; any other tap starts a new selection.
+    if (S.swipe.count !== 1) S.swipe.anchor = i;
+    selectFromAnchor(rowIdx, i);
+  } else {
+    const rect = e.currentTarget.getBoundingClientRect();
+    S.swipe.startX = e.clientX;
+    S.swipe.direction = (e.clientX - rect.left) < rect.width / 2 ? 'left' : 'right';
+    selectFromEnd(rowIdx, 1);
+  }
 }
 
 function onSwipeMove(e, rowIdx) {
-  if (!S.swipe.active || S.swipe.rowIndex !== rowIdx) return;
+  if (!S.swipe.dragging || S.swipe.rowIndex !== rowIdx) return;
   e.preventDefault();
-  const dx = e.clientX - S.swipe.startX;
-  const total = S.rows[rowIdx];
-  const pxPerStick = 16;
-  let count;
-  if (S.swipe.direction === 'left') {
-    count = Math.min(total, Math.max(1, 1 + Math.floor(dx / pxPerStick)));
-  } else {
-    count = Math.min(total, Math.max(1, 1 + Math.floor(-dx / pxPerStick)));
-  }
-  if (count !== S.swipe.count) { S.swipe.count = count; haptic('light'); updateSwipeUI(rowIdx, S.swipe.direction, count); }
+  if (S.innerCut) { selectFromAnchor(rowIdx, nearestStick(rowIdx, e.clientX)); return; }
+  const sticks = rowSticks(rowIdx);
+  const pitch = sticks.length > 1 ? stickX(sticks[1]) - stickX(sticks[0]) : 16;
+  const dx = (e.clientX - S.swipe.startX) * (S.swipe.direction === 'left' ? 1 : -1);
+  selectFromEnd(rowIdx, Math.min(sticks.length, Math.max(1, 1 + Math.floor(dx / pitch))));
 }
 
-function onSwipeEnd(e, rowIdx) {
-  if (!S.swipe.active || S.swipe.rowIndex !== rowIdx) return;
-  e.preventDefault();
-  showCommitBar();
-}
+function onSwipeEnd() { S.swipe.dragging = false; }
 
-function updateSwipeUI(rowIdx, direction, count) {
-  const cpClass = S.currentPlayer === 0 ? 'p1' : 'p2';
-  const total = S.rows[rowIdx];
-  const container = document.getElementById(`row-${rowIdx}`);
-  if (!container) return;
-  container.className = container.className.replace(/swipe-active(\s+(p1|p2))?/, '').trim();
-  container.classList.add('swipe-active', cpClass);
-  for (let i = 0; i < total; i++) {
-    const stick = document.getElementById(`stick-${rowIdx}-${i}`);
-    if (!stick) continue;
-    const selected = (direction === 'left' && i < count) || (direction === 'right' && i >= total - count);
-    stick.className = 'game-stick' + (selected ? ' selected' : '');
-  }
-  const overlay = document.getElementById(`overlay-${rowIdx}`);
-  if (overlay) {
-    overlay.className = `row-highlight-overlay ${direction} ${cpClass}`;
-    overlay.style.width = (count / total * 100) + '%';
-  }
-  const confirmBtn = document.getElementById('btn-swipe-confirm');
-  if (confirmBtn) confirmBtn.textContent = `TAKE ${count}`;
+function setSelection(rowIdx, start, count) {
+  const sw = S.swipe;
+  if (sw.rowIndex === rowIdx && sw.start === start && sw.count === count) return;
+  if (sw.count) haptic('light');
+  sw.rowIndex = rowIdx; sw.start = start; sw.count = count;
+  document.getElementById(`row-${rowIdx}`).classList.add('swipe-active', S.currentPlayer === 0 ? 'p1' : 'p2');
+  rowSticks(rowIdx).forEach(el => {
+    const i = Number(el.dataset.i);
+    el.classList.toggle('selected', i >= start && i < start + count);
+  });
+  document.getElementById('btn-swipe-confirm').textContent = `TAKE ${count}`;
+  document.getElementById('swipe-commit-bar').hidden = false;
 }
-
-function showCommitBar()  { document.getElementById('swipe-commit-bar').hidden = false; }
 
 function clearSwipe() {
-  if (S.swipe.rowIndex !== -1) {
-    const oldTotal = S.rows[S.swipe.rowIndex];
-    for (let i = 0; i < oldTotal; i++) {
-      const s = document.getElementById(`stick-${S.swipe.rowIndex}-${i}`);
-      if (s) s.classList.remove('selected');
-    }
-    const ov = document.getElementById(`overlay-${S.swipe.rowIndex}`);
-    if (ov) { ov.style.width = '0'; ov.style.left = ''; ov.style.right = ''; ov.style.background = ''; }
-    const rc = document.getElementById(`row-${S.swipe.rowIndex}`);
-    if (rc) rc.classList.remove('swipe-active', 'p1', 'p2');
-  }
-  S.swipe.active = false; S.swipe.rowIndex = -1; S.swipe.direction = null; S.swipe.count = 0;
-  S.swipe.startStick = -1;
+  Object.assign(S.swipe, { rowIndex: -1, start: 0, count: 0, anchor: -1, direction: null, dragging: false });
   document.getElementById('swipe-commit-bar').hidden = true;
-}
-
-// ════════════════════════════════════════════════
-//  INNER-CUT TAP MODE
-// ════════════════════════════════════════════════
-function onInnerCutClick(e, rowIdx) {
-  if (S.moveInProgress || !isMyTurn()) return;
-  e.preventDefault();
-
-  const wrap = document.getElementById(`stickwrap-${rowIdx}`);
-  if (!wrap) return;
-  const sticks = wrap.querySelectorAll('.game-stick');
-  let clickedIdx = -1;
-  sticks.forEach((s, i) => {
-    const r = s.getBoundingClientRect();
-    if (e.clientX >= r.left - 6 && e.clientX <= r.right + 6 &&
-        e.clientY >= r.top  - 6 && e.clientY <= r.bottom + 6) {
-      clickedIdx = i;
-    }
-  });
-
-  if (clickedIdx === -1) {
-    clearSwipe(); return;
-  }
-
-  if (S.swipe.rowIndex !== -1 && S.swipe.rowIndex !== rowIdx) {
-    clearSwipe();
-  }
-
-  if (S.swipe.startStick === -1) {
-    S.swipe.active = true;
-    S.swipe.rowIndex = rowIdx;
-    S.swipe.startStick = clickedIdx;
-    S.swipe.count = 1;
-    S.swipe.direction = 'inner';
-    haptic('light'); soundSelect();
-    updateInnerCutUI(rowIdx, clickedIdx, clickedIdx);
-    showCommitBar();
-  } else if (S.swipe.rowIndex === rowIdx) {
-    const lo = Math.min(S.swipe.startStick, clickedIdx);
-    const hi = Math.max(S.swipe.startStick, clickedIdx);
-    S.swipe.count = hi - lo + 1;
-    S.swipe.direction = 'inner';
-    S.swipe.startStick = lo;
-    haptic('light');
-    updateInnerCutUI(rowIdx, lo, hi);
-    showCommitBar();
-  }
-}
-
-function updateInnerCutUI(rowIdx, lo, hi) {
-  const cpClass = S.currentPlayer === 0 ? 'p1' : 'p2';
-  const total = S.rows[rowIdx];
-  const container = document.getElementById(`row-${rowIdx}`);
-  if (!container) return;
-  container.className = container.className.replace(/swipe-active(\s+(p1|p2))?/, '').trim();
-  container.classList.add('swipe-active', cpClass);
-  for (let i = 0; i < total; i++) {
-    const stick = document.getElementById(`stick-${rowIdx}-${i}`);
-    if (!stick) continue;
-    stick.className = 'game-stick' + (i >= lo && i <= hi ? ' selected' : '');
-  }
-  const overlay = document.getElementById(`overlay-${rowIdx}`);
-  if (overlay) {
-    const leftPct  = (lo / total) * 100;
-    const widthPct = ((hi - lo + 1) / total) * 100;
-    overlay.className = `row-highlight-overlay ${cpClass}`;
-    overlay.style.left  = leftPct + '%';
-    overlay.style.right = 'auto';
-    overlay.style.width = widthPct + '%';
-    overlay.style.background = cpClass === 'p1' ? 'var(--accent-lo)' : 'var(--rose-lo)';
-  }
-  const confirmBtn = document.getElementById('btn-swipe-confirm');
-  if (confirmBtn) confirmBtn.textContent = `TAKE ${hi - lo + 1}`;
+  document.querySelectorAll('.row-container').forEach(c => c.classList.remove('swipe-active', 'p1', 'p2'));
+  document.querySelectorAll('.game-stick.selected').forEach(el => el.classList.remove('selected'));
 }
 
 document.getElementById('btn-swipe-cancel').addEventListener('click',  () => { haptic('light'); clearSwipe(); });
 document.getElementById('btn-swipe-confirm').addEventListener('click', () => {
-  if (!S.swipe.active || S.swipe.rowIndex < 0 || !S.swipe.count) return;
+  const { rowIndex, start, count } = S.swipe;
+  if (!count || S.moveInProgress) return;
   haptic('medium'); soundRemove();
-  commitMove(S.swipe.rowIndex, S.swipe.direction, S.swipe.count);
   clearSwipe();
+  commitMove(rowIndex, start, count);
 });
 
 // ════════════════════════════════════════════════
 //  COMMIT MOVE
 // ════════════════════════════════════════════════
-function commitMove(rowIdx, direction, count) {
-  if (S.moveInProgress) return;
+function commitMove(rowIndex, start, count) {
+  S.moveInProgress = true;
   if (S.isOnline) {
-    sendWS({ type: 'make_move', move: { rowIndex: rowIdx, direction, count } });
-    S.moveInProgress = true;
+    // Cleared when the server answers with new state or an error.
+    sendWS({ type: 'make_move', move: { rowIndex, start, count } });
     renderBoard();
     return;
   }
-  // Capture startStick before clearSwipe resets it (clearSwipe already called by confirm handler, but animateRemove needs it)
-  const innerStart = S.swipe.startStick;
-  S.moveInProgress = true;
-  animateRemove(rowIdx, direction, count, S.rows[rowIdx], innerStart, () => {
-    S.rows[rowIdx] -= count; S.totalSticks -= count;
-    renderBoard(); updateStickCount();
+  const board = S.board;
+  rowSticks(rowIndex).forEach(el => {
+    const i = Number(el.dataset.i);
+    if (i >= start && i < start + count) el.classList.add('removing');
+  });
+  setTimeout(() => {
+    if (S.board !== board) return; // restarted during the animation
+    board[rowIndex].fill(false, start, start + count);
+    S.totalSticks -= count;
+    S.moveInProgress = false;
     if (S.totalSticks === 0) {
       S.loser = S.currentPlayer; S.winner = 1 - S.currentPlayer;
-      S.status = 'finished'; S.moveInProgress = false;
-      setTimeout(showWinner, 400);
+      S.status = 'finished';
+      setTimeout(() => { if (S.board === board) showWinner(); }, 400);
     } else {
       S.currentPlayer = 1 - S.currentPlayer;
-      renderTurnCard(); S.moveInProgress = false;
+      renderTurnCard();
       showPassOverlay();
     }
-  });
-}
-
-function animateRemove(rowIdx, direction, count, total, innerStart, cb) {
-  for (let i = 0; i < total; i++) {
-    const el = document.getElementById(`stick-${rowIdx}-${i}`);
-    let remove;
-    if (direction === 'inner') {
-      remove = i >= innerStart && i < innerStart + count;
-    } else {
-      remove = (direction === 'left' && i < count) || (direction === 'right' && i >= total - count);
-    }
-    if (remove && el) el.classList.add('removing');
-  }
-  setTimeout(cb, 320);
+    renderBoard(); updateStickCount();
+  }, 320);
 }
 
 // ════════════════════════════════════════════════
@@ -1764,7 +1701,13 @@ document.getElementById('btn-logout').addEventListener('click', doLogout);
 loadSettings();
 (async () => {
   const ok = await initAuth();
-  if (ok) showScreen('home');
+  if (!ok) return;
+  showScreen('home');
+  try {
+    const { broadcast } = await (await fetch('/health')).json();
+    const banner = document.getElementById('broadcast-banner');
+    banner.textContent = broadcast || ''; banner.hidden = !broadcast;
+  } catch {}
 })();
 </script>
 </body>

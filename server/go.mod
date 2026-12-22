@@ -1,6 +1,6 @@
 module pocket-lab
 
-go 1.23.0
+go 1.26.0
 
 require (
 	github.com/tursodatabase/libsql-client-go v0.0.0-20260528064733-9d5d30a29a60

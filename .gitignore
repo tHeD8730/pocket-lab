@@ -1,0 +1,6 @@
+.DS_Store
+.idea/
+.claude/settings.local.json
+data/
+server/pocket-lab
+server/stick-off-server

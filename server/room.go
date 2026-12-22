@@ -31,6 +31,8 @@ type InMessage struct {
 	PlayerName  string `json:"playerName,omitempty"`
 	Move        *Move  `json:"move,omitempty"`
 	FirstPlayer int    `json:"firstPlayer,omitempty"` // -1 = random
+	Rows        int    `json:"rows,omitempty"`
+	InnerCut    bool   `json:"innerCut,omitempty"`
 }
 
 type OutMessage struct {
@@ -117,7 +119,7 @@ func (h *Hub) handleMessage(c *Client, data []byte) {
 	}
 	switch msg.Type {
 	case MsgCreateRoom:
-		h.createRoom(c, msg.PlayerName)
+		h.createRoom(c, msg.PlayerName, msg.Rows, msg.InnerCut)
 	case MsgJoinRoom:
 		h.joinRoom(c, msg.RoomCode, msg.PlayerName)
 	case MsgMakeMove:
@@ -135,11 +137,11 @@ func cleanPlayerName(name, fallback string) string {
 	return name
 }
 
-func (h *Hub) createRoom(c *Client, name string) {
+func (h *Hub) createRoom(c *Client, name string, rows int, innerCut bool) {
 	h.leaveRoom(c)
 	name = cleanPlayerName(name, "Player 1")
 	code := h.generateCode()
-	room := &Room{code: code, game: newGame(code, name)}
+	room := &Room{code: code, game: newGame(code, name, rows, innerCut)}
 	room.players[0] = c
 	h.rooms[code] = room
 	c.roomCode, c.playerIdx, c.name = code, 0, name

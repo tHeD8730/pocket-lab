@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -90,16 +91,129 @@ func sendRecv(t *testing.T, conn *websocket.Conn, msg any) SplitOutMsg {
 	return out
 }
 
-func TestNimRejectsOutOfRangeRow(t *testing.T) {
-	g := newGame("ABCDE", "p1")
-	g.startPlaying(0)
-	for _, idx := range []int{-1, 4, 99} {
-		if g.applyMove(Move{RowIndex: idx, Count: 1}) {
-			t.Fatalf("row %d accepted", idx)
+func startedGame(rows int, innerCut bool) GameState {
+	g := newGame("ABCDE", "p1", rows, innerCut)
+	g.reset(0)
+	return g
+}
+
+func TestNimRejectsBadMoves(t *testing.T) {
+	g := startedGame(4, false)
+	for _, m := range []Move{
+		{RowIndex: -1, Count: 1}, {RowIndex: 4, Count: 1}, {RowIndex: 99, Count: 1},
+		{RowIndex: 3, Start: -1, Count: 1}, {RowIndex: 3, Start: 7, Count: 1},
+		{RowIndex: 3, Count: 0}, {RowIndex: 3, Count: 8}, {RowIndex: 3, Start: 1, Count: math.MaxInt},
+		{RowIndex: 3, Start: 2, Count: 2}, // middle cut without innerCut
+	} {
+		if g.applyMove(m) {
+			t.Fatalf("accepted %+v", m)
 		}
 	}
-	if !g.applyMove(Move{RowIndex: 3, Count: 2}) || g.TotalSticks != 14 {
-		t.Fatal("valid move rejected")
+	if !g.applyMove(Move{RowIndex: 3, Count: 2}) || !g.applyMove(Move{RowIndex: 3, Start: 6, Count: 1}) || g.TotalSticks != 13 {
+		t.Fatal("valid end moves rejected")
+	}
+}
+
+func TestNimInnerCutLeavesGap(t *testing.T) {
+	g := startedGame(4, true)
+	if !g.applyMove(Move{RowIndex: 3, Start: 2, Count: 2}) {
+		t.Fatal("inner cut rejected")
+	}
+	if g.applyMove(Move{RowIndex: 3, Start: 1, Count: 4}) {
+		t.Fatal("move across a gap accepted")
+	}
+	if !g.applyMove(Move{RowIndex: 3, Start: 4, Count: 3}) || g.TotalSticks != 11 {
+		t.Fatal("run beside the gap rejected")
+	}
+}
+
+func TestNimRowConfig(t *testing.T) {
+	for in, want := range map[int]int{0: 4, 4: 4, 11: 11, 500: 11} {
+		g := startedGame(in, false)
+		if len(g.Board) != want || g.TotalSticks != want*want {
+			t.Fatalf("rows %d: got %d rows, %d sticks", in, len(g.Board), g.TotalSticks)
+		}
+	}
+}
+
+func TestOnlineGameUsesHostConfig(t *testing.T) {
+	srv := setupServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	dial := func() *websocket.Conn {
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close(websocket.StatusNormalClosure, "") })
+		return c
+	}
+	call := func(c *websocket.Conn, msg string) OutMessage {
+		if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out OutMessage
+		json.Unmarshal(data, &out)
+		return out
+	}
+	host, guest := dial(), dial()
+	created := call(host, `{"type":"create_room","playerName":"A","rows":6,"innerCut":true}`)
+	joined := call(guest, `{"type":"join_room","playerName":"B","roomCode":"`+created.RoomCode+`"}`)
+	if joined.State == nil || len(joined.State.Board) != 6 || !joined.State.InnerCut {
+		t.Fatalf("guest state: %+v", joined)
+	}
+}
+
+func TestAdminGuards(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "boss@example.com")
+	srv := setupServer(t)
+	t.Cleanup(func() { maintenanceMode = false })
+	adminHub = newHub()
+	go adminHub.run()
+	newUser(t, srv, "boss@example.com", "Boss")
+	user := newUser(t, srv, "user@example.com", "User")
+	if err := store.promoteAdmin(context.Background(), "boss@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	jar, _ := cookiejar.New(nil)
+	admin := &http.Client{Jar: jar}
+	login := map[string]string{"email": "boss@example.com", "password": "password123"}
+	if code := postJSON(t, admin, srv.URL+"/auth/login", login, nil); code != 200 {
+		t.Fatalf("admin login: %d", code)
+	}
+	if code := postJSON(t, user, srv.URL+"/admin/maintenance", map[string]bool{"enabled": true}, nil); code != 403 {
+		t.Fatalf("user reached admin route: %d", code)
+	}
+
+	var userID string
+	store.db.QueryRow(`SELECT id FROM users WHERE email = 'user@example.com'`).Scan(&userID)
+	reset := map[string]string{"userId": userID, "newPassword": "newpassword1"}
+	if code := postJSON(t, admin, srv.URL+"/admin/users/reset-password", reset, nil); code != 200 {
+		t.Fatalf("reset: %d", code)
+	}
+	resp, err := user.Get(srv.URL + "/auth/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("old session survived password reset: %d", resp.StatusCode)
+	}
+
+	postJSON(t, admin, srv.URL+"/admin/maintenance", map[string]bool{"enabled": true}, nil)
+	for path, want := range map[string]int{"/index.html": 503, "/login.html": 404} { // test frontend dir is empty
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("maintenance %s: %d", path, resp.StatusCode)
+		}
 	}
 }
 

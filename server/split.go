@@ -275,7 +275,7 @@ func (r *SplitGroupRoom) logLocked(typ, actorID, refID, detail string) {
 	}
 }
 
-func genSplitCode(ctx context.Context) string {
+func genSplitCode(ctx context.Context) (string, error) {
 	const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	for {
 		b := make([]byte, 6)
@@ -286,7 +286,10 @@ func genSplitCode(ctx context.Context) string {
 		var one int
 		err := store.db.QueryRowContext(ctx, `SELECT 1 FROM split_groups WHERE code = ?`, code).Scan(&one)
 		if errors.Is(err, sql.ErrNoRows) {
-			return code
+			return code, nil
+		}
+		if err != nil {
+			return "", err
 		}
 	}
 }
@@ -350,13 +353,19 @@ func handleSplitCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 
 	ctx := r.Context()
+	code, err := genSplitCode(ctx)
+	if err != nil {
+		log.Printf("split code: %v", err)
+		jsonErr(w, "could not create group", http.StatusInternalServerError)
+		return
+	}
 	now := time.Now().UnixMilli()
 	memberID := genID()
 	room := &SplitGroupRoom{
 		conns:       make(map[*SplitConn]bool),
 		userMembers: map[string]string{u.ID: memberID},
 		group: SplitGroup{
-			Code:        genSplitCode(ctx),
+			Code:        code,
 			Name:        groupName,
 			Type:        typ,
 			Members:     []SplitMember{{ID: memberID, Name: memberName}},

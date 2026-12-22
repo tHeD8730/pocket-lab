@@ -2,14 +2,13 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 )
-
-type sqlRows = sql.Rows
 
 // ═══════════════════════════════════════
 //  STATS
@@ -30,6 +29,9 @@ func handleAdminStats(w http.ResponseWriter, r *http.Request, _ *User) {
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM split_groups`).Scan(&splitGroups)
 
 	gameRooms := adminHub.roomCount()
+	maintenanceMu.RLock()
+	maintenance := maintenanceMode
+	maintenanceMu.RUnlock()
 
 	jsonOK(w, map[string]any{
 		"totalUsers":     totalUsers,
@@ -38,6 +40,7 @@ func handleAdminStats(w http.ResponseWriter, r *http.Request, _ *User) {
 		"activeSessions": activeSessions,
 		"splitGroups":    splitGroups,
 		"gameRooms":      gameRooms,
+		"maintenance":    maintenance,
 		"uptimeSeconds":  int(time.Since(startTime).Seconds()),
 	})
 }
@@ -63,7 +66,7 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request, _ *User) {
 	search := r.URL.Query().Get("search")
 
 	var (
-		dbRows *sqlRows
+		dbRows *sql.Rows
 		err    error
 	)
 	if search != "" {
@@ -89,6 +92,9 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request, _ *User) {
 			out = append(out, u)
 		}
 	}
+	if err := dbRows.Err(); err != nil {
+		log.Printf("admin users rows: %v", err)
+	}
 	jsonOK(w, out)
 }
 
@@ -112,6 +118,15 @@ func handleAdminDeleteUser(w http.ResponseWriter, r *http.Request, actor *User) 
 		return
 	}
 	ctx := r.Context()
+	var targetRole string
+	if err := store.db.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ?`, req.UserID).Scan(&targetRole); err != nil {
+		jsonErr(w, "user not found", http.StatusNotFound)
+		return
+	}
+	if targetRole == "admin" {
+		jsonErr(w, "cannot delete another admin", http.StatusBadRequest)
+		return
+	}
 	store.deleteSessionsForUser(ctx, req.UserID)
 	for _, q := range []string{
 		`DELETE FROM user_data WHERE user_id = ?`,
@@ -204,8 +219,8 @@ func handleAdminResetPassword(w http.ResponseWriter, r *http.Request, actor *Use
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.UserID == "" || len(req.NewPassword) < minPasswordLen {
-		jsonErr(w, "userId and newPassword (min 8 chars) required", http.StatusBadRequest)
+	if req.UserID == "" || len(req.NewPassword) < minPasswordLen || len(req.NewPassword) > maxPasswordLen {
+		jsonErr(w, fmt.Sprintf("userId and newPassword (%d-%d characters) required", minPasswordLen, maxPasswordLen), http.StatusBadRequest)
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcryptCost)
@@ -218,6 +233,9 @@ func handleAdminResetPassword(w http.ResponseWriter, r *http.Request, actor *Use
 		log.Printf("admin reset password: %v", err)
 		jsonErr(w, "could not reset password", http.StatusInternalServerError)
 		return
+	}
+	if req.UserID != actor.ID {
+		store.deleteSessionsForUser(ctx, req.UserID)
 	}
 	store.auditLog(ctx, actor.ID, "reset_password", req.UserID, "")
 	jsonOK(w, map[string]bool{"ok": true})
@@ -300,9 +318,8 @@ func handleAdminGroup(w http.ResponseWriter, r *http.Request, _ *User) {
 		return
 	}
 	room.mu.Lock()
-	g := room.group
-	room.mu.Unlock()
-	jsonOK(w, g)
+	defer room.mu.Unlock()
+	jsonOK(w, room.group)
 }
 
 // ═══════════════════════════════════════
