@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PocketLab Admin</title>
+<style>
+  :root {
+    --sidebar-bg: #1a1a2e;
+    --content-bg: #16213e;
+    --card-bg: #0f3460;
+    --accent: #e94560;
+    --accent2: #533483;
+    --text: #e0e0e0;
+    --text-muted: #9e9e9e;
+    --border: #2a2a4a;
+    --success: #4caf50;
+    --warn: #ff9800;
+    --danger: #f44336;
+    --sidebar-w: 220px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--content-bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+
+  /* SIDEBAR */
+  #sidebar {
+    width: var(--sidebar-w); background: var(--sidebar-bg); display: flex; flex-direction: column;
+    border-right: 1px solid var(--border); flex-shrink: 0;
+  }
+  #sidebar h1 { padding: 24px 20px 8px; font-size: 1.1rem; color: var(--accent); letter-spacing: 1px; }
+  #sidebar .subtitle { padding: 0 20px 20px; font-size: 0.75rem; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+  #sidebar nav { flex: 1; padding: 12px 0; }
+  #sidebar nav a {
+    display: flex; align-items: center; gap: 10px; padding: 10px 20px;
+    color: var(--text-muted); text-decoration: none; font-size: 0.9rem; cursor: pointer;
+    transition: background 0.15s, color 0.15s; border-left: 3px solid transparent;
+  }
+  #sidebar nav a:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+  #sidebar nav a.active { background: rgba(233,69,96,0.12); color: var(--accent); border-left-color: var(--accent); }
+  #sidebar nav a .icon { font-size: 1.1rem; width: 20px; text-align: center; }
+  #sidebar .user-info { padding: 16px 20px; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); }
+  #sidebar .user-info strong { color: var(--text); display: block; margin-bottom: 2px; }
+
+  /* MAIN */
+  #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  #topbar { padding: 16px 28px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: var(--sidebar-bg); }
+  #topbar h2 { font-size: 1.1rem; font-weight: 600; }
+  #topbar .actions { display: flex; gap: 10px; align-items: center; }
+  #content { flex: 1; overflow-y: auto; padding: 28px; }
+
+  /* CARDS */
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; margin-bottom: 28px; }
+  .stat-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 20px 16px; }
+  .stat-card .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .stat-card .value { font-size: 1.8rem; font-weight: 700; }
+  .stat-card .value.red { color: var(--danger); }
+  .stat-card .value.green { color: var(--success); }
+  .stat-card .value.yellow { color: var(--warn); }
+
+  /* TABLE */
+  .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+  thead th { background: rgba(0,0,0,0.3); padding: 12px 16px; text-align: left; font-weight: 600; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; }
+  tbody tr { border-top: 1px solid var(--border); transition: background 0.1s; }
+  tbody tr:hover { background: rgba(255,255,255,0.03); }
+  td { padding: 11px 16px; vertical-align: middle; }
+  td.actions { white-space: nowrap; }
+
+  /* BADGES */
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.3px; }
+  .badge-admin { background: rgba(83,52,131,0.4); color: #b39ddb; border: 1px solid #533483; }
+  .badge-user  { background: rgba(76,175,80,0.2); color: #81c784; border: 1px solid #388e3c; }
+  .badge-banned{ background: rgba(244,67,54,0.2); color: #e57373; border: 1px solid #c62828; }
+
+  /* BUTTONS */
+  button, .btn {
+    padding: 6px 14px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.82rem;
+    font-weight: 500; transition: opacity 0.15s; display: inline-flex; align-items: center; gap: 5px;
+  }
+  button:hover { opacity: 0.85; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-secondary { background: rgba(255,255,255,0.1); color: var(--text); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-warn { background: var(--warn); color: #000; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-sm { padding: 4px 10px; font-size: 0.78rem; }
+
+  /* FORM */
+  .form-group { margin-bottom: 16px; }
+  .form-group label { display: block; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px; }
+  input[type=text], input[type=email], input[type=number], textarea, input[type=password] {
+    width: 100%; background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 8px 12px; font-size: 0.875rem; outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 80px; }
+
+  /* SEARCH */
+  .search-row { display: flex; gap: 10px; margin-bottom: 18px; align-items: center; }
+  .search-row input { max-width: 320px; }
+
+  /* SECTION */
+  .section-title { font-size: 0.9rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 14px; margin-top: 28px; }
+  .section-title:first-child { margin-top: 0; }
+
+  /* TOGGLE */
+  .toggle-wrap { display: flex; align-items: center; gap: 14px; }
+  .toggle { position: relative; width: 46px; height: 24px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider { position: absolute; inset: 0; background: #444; border-radius: 24px; cursor: pointer; transition: background 0.2s; }
+  .toggle-slider:before { content: ''; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: white; border-radius: 50%; transition: transform 0.2s; }
+  .toggle input:checked + .toggle-slider { background: var(--accent); }
+  .toggle input:checked + .toggle-slider:before { transform: translateX(22px); }
+
+  /* BROADCAST BOX */
+  .broadcast-active { background: rgba(255,152,0,0.1); border: 1px solid var(--warn); border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-size: 0.875rem; }
+
+  /* EXPAND ROW */
+  .json-expand { background: rgba(0,0,0,0.4); font-family: monospace; font-size: 0.78rem; padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre; color: #a5d6a7; margin-top: 8px; }
+
+  /* ALERT */
+  .alert { padding: 10px 16px; border-radius: 7px; font-size: 0.875rem; margin-bottom: 14px; }
+  .alert-success { background: rgba(76,175,80,0.15); border: 1px solid #388e3c; color: #81c784; }
+  .alert-error { background: rgba(244,67,54,0.15); border: 1px solid #c62828; color: #e57373; }
+
+  /* HIDDEN */
+  .hidden { display: none !important; }
+
+  /* SPINNER */
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.2); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* MODAL */
+  .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .modal { background: var(--sidebar-bg); border: 1px solid var(--border); border-radius: 12px; padding: 28px; width: 420px; max-width: 95vw; }
+  .modal h3 { margin-bottom: 20px; font-size: 1rem; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
+
+  @media (max-width: 600px) {
+    #sidebar { width: 54px; }
+    #sidebar h1, #sidebar .subtitle, #sidebar nav a span, #sidebar .user-info { display: none; }
+    #sidebar nav a { justify-content: center; padding: 12px; }
+    #content { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>POCKETLAB</h1>
+  <div class="subtitle">Admin Panel</div>
+  <nav>
+    <a class="active" data-tab="dashboard"><span class="icon">📊</span><span>Dashboard</span></a>
+    <a data-tab="users"><span class="icon">👥</span><span>Users</span></a>
+    <a data-tab="groups"><span class="icon">💸</span><span>Split Groups</span></a>
+    <a data-tab="broadcast"><span class="icon">📢</span><span>Broadcast</span></a>
+    <a data-tab="audit"><span class="icon">📋</span><span>Audit Log</span></a>
+  </nav>
+  <div class="user-info">
+    <strong id="admin-name">Admin</strong>
+    <span id="admin-email"></span>
+  </div>
+</div>
+
+<div id="main">
+  <div id="topbar">
+    <h2 id="tab-title">Dashboard</h2>
+    <div class="actions">
+      <span id="maintenance-wrap" class="toggle-wrap">
+        <span style="font-size:0.82rem;color:var(--text-muted)">Maintenance</span>
+        <label class="toggle"><input type="checkbox" id="maintenance-toggle"><span class="toggle-slider"></span></label>
+      </span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">Sign out</button>
+    </div>
+  </div>
+
+  <div id="content">
+
+    <!-- DASHBOARD TAB -->
+    <div id="tab-dashboard">
+      <div id="alert-area"></div>
+      <div class="section-title">System Stats</div>
+      <div class="stat-grid" id="stat-grid">
+        <div class="stat-card"><div class="label">Total Users</div><div class="value" id="s-total">—</div></div>
+        <div class="stat-card"><div class="label">Active Users</div><div class="value green" id="s-active">—</div></div>
+        <div class="stat-card"><div class="label">Banned</div><div class="value red" id="s-banned">—</div></div>
+        <div class="stat-card"><div class="label">Active Sessions</div><div class="value" id="s-sessions">—</div></div>
+        <div class="stat-card"><div class="label">Split Groups</div><div class="value" id="s-groups">—</div></div>
+        <div class="stat-card"><div class="label">Game Rooms</div><div class="value yellow" id="s-rooms">—</div></div>
+        <div class="stat-card"><div class="label">Uptime</div><div class="value" id="s-uptime" style="font-size:1.1rem">—</div></div>
+      </div>
+      <div style="font-size:0.78rem;color:var(--text-muted)">Auto-refreshes every 30s. <a href="#" onclick="loadStats();return false" style="color:var(--accent)">Refresh now</a></div>
+    </div>
+
+    <!-- USERS TAB -->
+    <div id="tab-users" class="hidden">
+      <div id="alert-users"></div>
+      <div class="search-row">
+        <input type="text" id="user-search" placeholder="Search by email or name…" oninput="debounceSearch()">
+        <button class="btn btn-secondary btn-sm" onclick="loadUsers()">Search</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Email</th><th>Name</th><th>Role</th><th>Joined</th><th>Actions</th></tr></thead>
+          <tbody id="users-tbody"><tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- GROUPS TAB -->
+    <div id="tab-groups" class="hidden">
+      <div id="alert-groups"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Code</th><th>Members</th><th>Last Updated</th><th>Actions</th></tr></thead>
+          <tbody id="groups-tbody"><tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:24px">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- BROADCAST TAB -->
+    <div id="tab-broadcast" class="hidden">
+      <div id="alert-broadcast"></div>
+      <div id="broadcast-active-wrap" class="hidden broadcast-active">
+        <strong>Active broadcast:</strong> <span id="broadcast-current"></span>
+      </div>
+      <div class="section-title">Send Broadcast</div>
+      <div style="max-width:520px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:24px">
+        <div class="form-group">
+          <label>Message</label>
+          <textarea id="broadcast-msg" placeholder="Enter message to show to all users…"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Expires in (minutes)</label>
+          <input type="number" id="broadcast-expiry" value="60" min="1" max="10080" style="width:120px">
+        </div>
+        <button class="btn btn-primary" onclick="sendBroadcast()">Send Broadcast</button>
+        <button class="btn btn-secondary" onclick="clearBroadcast()" style="margin-left:8px">Clear</button>
+      </div>
+    </div>
+
+    <!-- AUDIT LOG TAB -->
+    <div id="tab-audit" class="hidden">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+          <tbody id="audit-tbody"><tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /main -->
+
+<!-- RESET PASSWORD MODAL -->
+<div class="modal-overlay hidden" id="modal-reset">
+  <div class="modal">
+    <h3>Reset Password</h3>
+    <div class="form-group">
+      <label>New Password</label>
+      <input type="password" id="reset-pwd" placeholder="Min 8 characters">
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeModal('modal-reset')">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmReset()">Reset</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentTab = 'dashboard';
+let statsInterval = null;
+let searchTimeout = null;
+let resetTargetId = null;
+let usersCache = [];
+let maintenanceOn = false;
+
+// ── AUTH GUARD ───────────────────────────────────────────────────────────────
+async function init() {
+  const res = await fetch('/auth/me', { credentials: 'include' });
+  if (!res.ok) { window.location.href = '/'; return; }
+  const me = await res.json();
+  if (me.role !== 'admin') { window.location.href = '/'; return; }
+  document.getElementById('admin-name').textContent = me.displayName;
+  document.getElementById('admin-email').textContent = me.email;
+  setupNav();
+  loadStats();
+  checkBroadcast();
+  statsInterval = setInterval(loadStats, 30000);
+  document.getElementById('maintenance-toggle').addEventListener('change', toggleMaintenance);
+}
+
+// ── NAV ──────────────────────────────────────────────────────────────────────
+function setupNav() {
+  document.querySelectorAll('#sidebar nav a').forEach(a => {
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      switchTab(a.dataset.tab);
+    });
+  });
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('#sidebar nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
+  document.querySelectorAll('#content > div[id^="tab-"]').forEach(d => d.classList.add('hidden'));
+  document.getElementById('tab-' + tab).classList.remove('hidden');
+  const titles = { dashboard: 'Dashboard', users: 'Users', groups: 'Split Groups', broadcast: 'Broadcast', audit: 'Audit Log' };
+  document.getElementById('tab-title').textContent = titles[tab] || tab;
+  currentTab = tab;
+  if (tab === 'users') loadUsers();
+  if (tab === 'groups') loadGroups();
+  if (tab === 'audit') loadAudit();
+  if (tab === 'broadcast') checkBroadcast();
+}
+
+// ── STATS ────────────────────────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const r = await fetch('/admin/stats', { credentials: 'include' });
+    const d = await r.json();
+    document.getElementById('s-total').textContent = d.totalUsers;
+    document.getElementById('s-active').textContent = d.activeUsers;
+    document.getElementById('s-banned').textContent = d.bannedUsers;
+    document.getElementById('s-sessions').textContent = d.activeSessions;
+    document.getElementById('s-groups').textContent = d.splitGroups;
+    document.getElementById('s-rooms').textContent = d.gameRooms;
+    document.getElementById('s-uptime').textContent = formatUptime(d.uptimeSeconds);
+  } catch(e) { /* silently fail */ }
+}
+
+function formatUptime(s) {
+  const d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${s%60}s`;
+}
+
+// ── USERS ────────────────────────────────────────────────────────────────────
+function debounceSearch() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(loadUsers, 350);
+}
+
+async function loadUsers() {
+  const q = document.getElementById('user-search').value.trim();
+  const url = q ? `/admin/users?search=${encodeURIComponent(q)}` : '/admin/users';
+  const r = await fetch(url, { credentials: 'include' });
+  const users = await r.json();
+  usersCache = users;
+  renderUsers(users);
+}
+
+function renderUsers(users) {
+  const tbody = document.getElementById('users-tbody');
+  if (!users.length) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px">No users found</td></tr>'; return; }
+  tbody.innerHTML = users.map(u => `
+    <tr>
+      <td>${esc(u.email)}</td>
+      <td>${esc(u.displayName)}</td>
+      <td><span class="badge badge-${u.role}">${u.role}</span></td>
+      <td style="color:var(--text-muted)">${new Date(u.createdAt*1000).toLocaleDateString()}</td>
+      <td class="actions">
+        ${u.role === 'banned'
+          ? `<button class="btn btn-success btn-sm" onclick="unbanUser('${u.id}')">Unban</button>`
+          : u.role !== 'admin' ? `<button class="btn btn-warn btn-sm" onclick="banUser('${u.id}','${esc(u.email)}')">Ban</button>` : ''}
+        <button class="btn btn-secondary btn-sm" onclick="openReset('${u.id}')">Reset Pwd</button>
+        <button class="btn btn-secondary btn-sm" onclick="expireSessions('${u.id}')">Expire</button>
+        <button class="btn btn-secondary btn-sm" onclick="impersonate('${u.id}')">Impersonate</button>
+        ${u.role !== 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>` : ''}
+      </td>
+    </tr>`).join('');
+}
+
+async function banUser(id, email) {
+  if (!confirm(`Ban ${email}? They will be logged out immediately.`)) return;
+  const r = await api('/admin/users/ban', { userId: id });
+  showAlert('alert-users', r.ok ? 'User banned.' : (r.error || 'Error'), r.ok);
+  loadUsers();
+}
+
+async function unbanUser(id) {
+  const r = await api('/admin/users/unban', { userId: id });
+  showAlert('alert-users', r.ok ? 'User unbanned.' : (r.error || 'Error'), r.ok);
+  loadUsers();
+}
+
+async function deleteUser(id, email) {
+  if (!confirm(`Permanently delete ${email}? This cannot be undone.`)) return;
+  const r = await api('/admin/users/delete', { userId: id });
+  showAlert('alert-users', r.ok ? 'User deleted.' : (r.error || 'Error'), r.ok);
+  loadUsers();
+}
+
+async function expireSessions(id) {
+  const r = await api('/admin/sessions/expire', { userId: id });
+  showAlert('alert-users', r.ok ? 'Sessions expired.' : (r.error || 'Error'), r.ok);
+}
+
+async function impersonate(id) {
+  if (!confirm('Impersonate this user? You will be logged in as them.')) return;
+  const r = await api('/admin/impersonate', { userId: id });
+  if (r.error) { showAlert('alert-users', r.error, false); return; }
+  window.location.href = '/';
+}
+
+function openReset(id) {
+  resetTargetId = id;
+  document.getElementById('reset-pwd').value = '';
+  document.getElementById('modal-reset').classList.remove('hidden');
+}
+
+async function confirmReset() {
+  const pwd = document.getElementById('reset-pwd').value;
+  if (pwd.length < 8) { alert('Password must be at least 8 characters.'); return; }
+  const r = await api('/admin/users/reset-password', { userId: resetTargetId, newPassword: pwd });
+  closeModal('modal-reset');
+  showAlert('alert-users', r.ok ? 'Password reset.' : (r.error || 'Error'), r.ok);
+}
+
+// ── GROUPS ───────────────────────────────────────────────────────────────────
+async function loadGroups() {
+  const r = await fetch('/admin/groups', { credentials: 'include' });
+  const groups = await r.json();
+  const tbody = document.getElementById('groups-tbody');
+  if (!groups.length) { tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:24px">No groups</td></tr>'; return; }
+  tbody.innerHTML = groups.map(g => `
+    <tr>
+      <td><code style="color:var(--accent)">${esc(g.code)}</code></td>
+      <td>${g.memberCount}</td>
+      <td style="color:var(--text-muted)">${new Date(g.updatedAt).toLocaleString()}</td>
+      <td><button class="btn btn-secondary btn-sm" onclick="viewGroup('${g.code}',this)">View JSON</button></td>
+    </tr>
+    <tr id="json-${g.code}" class="hidden"><td colspan="4"><div class="json-expand" id="json-data-${g.code}"></div></td></tr>
+  `).join('');
+}
+
+async function viewGroup(code, btn) {
+  const row = document.getElementById('json-' + code);
+  if (!row.classList.contains('hidden')) { row.classList.add('hidden'); btn.textContent = 'View JSON'; return; }
+  btn.textContent = 'Loading…';
+  const r = await fetch(`/admin/group?code=${code}`, { credentials: 'include' });
+  const d = await r.json();
+  document.getElementById('json-data-' + code).textContent = JSON.stringify(d, null, 2);
+  row.classList.remove('hidden');
+  btn.textContent = 'Hide';
+}
+
+// ── BROADCAST ────────────────────────────────────────────────────────────────
+async function checkBroadcast() {
+  const r = await fetch('/health');
+  const d = await r.json();
+  const wrap = document.getElementById('broadcast-active-wrap');
+  if (d.broadcast) {
+    document.getElementById('broadcast-current').textContent = d.broadcast;
+    wrap.classList.remove('hidden');
+  } else {
+    wrap.classList.add('hidden');
+  }
+}
+
+async function sendBroadcast() {
+  const msg = document.getElementById('broadcast-msg').value.trim();
+  const exp = parseInt(document.getElementById('broadcast-expiry').value) || 60;
+  if (!msg) { showAlert('alert-broadcast', 'Message is required.', false); return; }
+  const r = await api('/admin/broadcast', { message: msg, expiryMinutes: exp });
+  showAlert('alert-broadcast', r.ok ? 'Broadcast sent.' : (r.error || 'Error'), r.ok);
+  checkBroadcast();
+}
+
+async function clearBroadcast() {
+  await api('/admin/broadcast', { message: '', expiryMinutes: 1 });
+  showAlert('alert-broadcast', 'Broadcast cleared.', true);
+  checkBroadcast();
+}
+
+// ── MAINTENANCE ──────────────────────────────────────────────────────────────
+async function toggleMaintenance() {
+  const on = document.getElementById('maintenance-toggle').checked;
+  await api('/admin/maintenance', { enabled: on });
+}
+
+// ── AUDIT LOG ────────────────────────────────────────────────────────────────
+async function loadAudit() {
+  const r = await fetch('/admin/audit-log', { credentials: 'include' });
+  const logs = await r.json();
+  const tbody = document.getElementById('audit-tbody');
+  if (!logs.length) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px">No entries yet</td></tr>'; return; }
+  tbody.innerHTML = logs.map(e => `
+    <tr>
+      <td style="color:var(--text-muted);white-space:nowrap">${new Date(e.createdAt*1000).toLocaleString()}</td>
+      <td><code style="font-size:0.78rem">${esc(e.actorId.slice(0,12))}</code></td>
+      <td><span class="badge badge-user">${esc(e.action)}</span></td>
+      <td><code style="font-size:0.78rem">${esc(e.targetId.slice(0,12))}</code></td>
+      <td style="color:var(--text-muted)">${esc(e.detail)}</td>
+    </tr>`).join('');
+}
+
+// ── AUTH ─────────────────────────────────────────────────────────────────────
+async function logout() {
+  await fetch('/auth/logout', { method: 'POST', credentials: 'include' });
+  window.location.href = '/';
+}
+
+// ── HELPERS ──────────────────────────────────────────────────────────────────
+async function api(url, body) {
+  try {
+    const r = await fetch(url, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    return await r.json();
+  } catch(e) {
+    return { error: e.message };
+  }
+}
+
+function showAlert(id, msg, success) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = `<div class="alert ${success ? 'alert-success' : 'alert-error'}">${esc(msg)}</div>`;
+  setTimeout(() => { el.innerHTML = ''; }, 4000);
+}
+
+function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+function esc(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── BOOT ─────────────────────────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

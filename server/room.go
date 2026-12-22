@@ -60,6 +60,7 @@ type Hub struct {
 	rooms      map[string]*Room
 	unregister chan *Client
 	incoming   chan clientMsg
+	countReq   chan chan int
 }
 
 type clientMsg struct {
@@ -72,7 +73,14 @@ func newHub() *Hub {
 		rooms:      make(map[string]*Room),
 		unregister: make(chan *Client, 32),
 		incoming:   make(chan clientMsg, 256),
+		countReq:   make(chan chan int, 4),
 	}
+}
+
+func (h *Hub) roomCount() int {
+	ch := make(chan int, 1)
+	h.countReq <- ch
+	return <-ch
 }
 
 func (h *Hub) run() {
@@ -82,6 +90,8 @@ func (h *Hub) run() {
 			h.leaveRoom(c)
 		case msg := <-h.incoming:
 			h.handleMessage(msg.client, msg.data)
+		case ch := <-h.countReq:
+			ch <- len(h.rooms)
 		}
 	}
 }

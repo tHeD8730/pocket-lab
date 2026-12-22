@@ -39,16 +39,18 @@ type User struct {
 	DisplayName  string
 	PasswordHash string
 	CreatedAt    int64
+	Role         string
 }
 
 type UserPublic struct {
 	ID          string `json:"id"`
 	Email       string `json:"email"`
 	DisplayName string `json:"displayName"`
+	Role        string `json:"role"`
 }
 
 func (u *User) public() UserPublic {
-	return UserPublic{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName}
+	return UserPublic{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Role: u.Role}
 }
 
 type cachedSession struct {
@@ -102,6 +104,13 @@ func newAuthStore(dataDir string) (*AuthStore, error) {
 	if err := s.migrate(ctx); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
+	adminEmail := os.Getenv("ADMIN_EMAIL")
+	if adminEmail == "" {
+		adminEmail = "admin@pocketlab.com"
+	}
+	if err := s.promoteAdmin(ctx, adminEmail); err != nil {
+		log.Printf("promote admin: %v", err)
+	}
 	s.purgeExpiredSessions()
 	go func() {
 		for range time.Tick(6 * time.Hour) {
@@ -148,13 +157,55 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			PRIMARY KEY (user_id, code)
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_split_memberships_code ON split_memberships(code)`,
+		`CREATE TABLE IF NOT EXISTS admin_audit_log (
+			id         TEXT PRIMARY KEY,
+			actor_id   TEXT NOT NULL,
+			action     TEXT NOT NULL,
+			target_id  TEXT,
+			detail     TEXT,
+			created_at INTEGER NOT NULL
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			return err
 		}
 	}
+	// ALTER TABLE is idempotent via error check — SQLite has no IF NOT EXISTS for columns.
+	if _, err := s.db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
 	return nil
+}
+
+func (s *AuthStore) promoteAdmin(ctx context.Context, email string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE users SET role = 'admin' WHERE email = ? AND role != 'admin'`, email)
+	return err
+}
+
+func (s *AuthStore) auditLog(ctx context.Context, actorID, action, targetID, detail string) {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO admin_audit_log (id, actor_id, action, target_id, detail, created_at) VALUES (?,?,?,?,?,?)`,
+		genHexID(8), actorID, action, targetID, detail, time.Now().Unix())
+	if err != nil {
+		log.Printf("audit log: %v", err)
+	}
+}
+
+func (s *AuthStore) deleteSessionsForUser(ctx context.Context, userID string) {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		log.Printf("delete sessions for user: %v", err)
+	}
+	s.mu.Lock()
+	for tok, cs := range s.sessions {
+		if cs.user.ID == userID {
+			delete(s.sessions, tok)
+		}
+	}
+	s.mu.Unlock()
 }
 
 func (s *AuthStore) purgeExpiredSessions() {
@@ -222,8 +273,8 @@ func (s *AuthStore) Login(ctx context.Context, email, password string) (*User, e
 
 	u := &User{}
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, email, display_name, password_hash, created_at FROM users WHERE email = ?`, email).
-		Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.CreatedAt)
+		`SELECT id, email, display_name, password_hash, created_at, role FROM users WHERE email = ?`, email).
+		Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.CreatedAt, &u.Role)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			log.Printf("login lookup: %v", err)
@@ -234,6 +285,9 @@ func (s *AuthStore) Login(ctx context.Context, email, password string) (*User, e
 	}
 	if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) != nil {
 		return nil, invalid
+	}
+	if u.Role == "banned" {
+		return nil, errors.New("your account has been suspended")
 	}
 	return u, nil
 }
@@ -272,10 +326,10 @@ func (s *AuthStore) GetSession(ctx context.Context, token string) *User {
 	u := &User{}
 	var exp int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT u.id, u.email, u.display_name, u.password_hash, u.created_at, s.expires_at
+		`SELECT u.id, u.email, u.display_name, u.password_hash, u.created_at, u.role, s.expires_at
 		 FROM sessions s JOIN users u ON s.user_id = u.id
 		 WHERE s.token = ? AND s.expires_at > ?`, token, now).
-		Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.CreatedAt, &exp)
+		Scan(&u.ID, &u.Email, &u.DisplayName, &u.PasswordHash, &u.CreatedAt, &u.Role, &exp)
 	if err != nil {
 		return nil
 	}
@@ -384,6 +438,21 @@ func requireAuth(next func(http.ResponseWriter, *http.Request, *User)) http.Hand
 		u := sessionFromReq(r)
 		if u == nil {
 			jsonErr(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next(w, r, u)
+	}
+}
+
+func requireAdmin(next func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := sessionFromReq(r)
+		if u == nil {
+			jsonErr(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if u.Role != "admin" {
+			jsonErr(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		next(w, r, u)

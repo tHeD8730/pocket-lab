@@ -10,9 +10,20 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+var startTime = time.Now()
+var adminHub *Hub
+
+var broadcastMu sync.RWMutex
+var broadcastMsg string
+var broadcastExpiry time.Time
+
+var maintenanceMu sync.RWMutex
+var maintenanceMode bool
 
 func selfPing(ctx context.Context, url string) {
 	ticker := time.NewTicker(10 * time.Minute)
@@ -93,6 +104,7 @@ func main() {
 	defer store.Close()
 
 	hub := newHub()
+	adminHub = hub
 	go hub.run()
 
 	port := os.Getenv("PORT")
@@ -132,6 +144,27 @@ func main() {
 	srv.Shutdown(shutdownCtx)
 }
 
+func maintenanceMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		maintenanceMu.RLock()
+		on := maintenanceMode
+		maintenanceMu.RUnlock()
+		if on {
+			// Allow admin and health through.
+			if strings.HasPrefix(r.URL.Path, "/admin/") || r.URL.Path == "/health" || r.URL.Path == "/auth/login" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			u := sessionFromReq(r)
+			if u == nil || u.Role != "admin" {
+				jsonErr(w, "maintenance", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func newRouter(hub *Hub, frontendDir string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.Dir(frontendDir)))
@@ -151,7 +184,29 @@ func newRouter(hub *Hub, frontendDir string) http.Handler {
 	mux.HandleFunc("/api/split/leave", requireAuth(handleSplitLeave))
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		jsonOK(w, map[string]string{"status": "ok", "time": time.Now().Format(time.RFC3339)})
+		resp := map[string]string{"status": "ok", "time": time.Now().Format(time.RFC3339)}
+		broadcastMu.RLock()
+		if broadcastMsg != "" && time.Now().Before(broadcastExpiry) {
+			resp["broadcast"] = broadcastMsg
+		}
+		broadcastMu.RUnlock()
+		jsonOK(w, resp)
 	})
-	return requestLogger(securityHeaders(mux))
+
+	// Admin routes
+	mux.HandleFunc("/admin/stats", requireAdmin(handleAdminStats))
+	mux.HandleFunc("/admin/users", requireAdmin(handleAdminUsers))
+	mux.HandleFunc("/admin/users/delete", requireAdmin(handleAdminDeleteUser))
+	mux.HandleFunc("/admin/users/ban", requireAdmin(handleAdminBanUser))
+	mux.HandleFunc("/admin/users/unban", requireAdmin(handleAdminUnbanUser))
+	mux.HandleFunc("/admin/users/reset-password", requireAdmin(handleAdminResetPassword))
+	mux.HandleFunc("/admin/groups", requireAdmin(handleAdminGroups))
+	mux.HandleFunc("/admin/group", requireAdmin(handleAdminGroup))
+	mux.HandleFunc("/admin/sessions/expire", requireAdmin(handleAdminExpireSessions))
+	mux.HandleFunc("/admin/broadcast", requireAdmin(handleAdminBroadcast))
+	mux.HandleFunc("/admin/maintenance", requireAdmin(handleAdminMaintenance))
+	mux.HandleFunc("/admin/audit-log", requireAdmin(handleAdminAuditLog))
+	mux.HandleFunc("/admin/impersonate", requireAdmin(handleAdminImpersonate))
+
+	return requestLogger(maintenanceMiddleware(securityHeaders(mux)))
 }
