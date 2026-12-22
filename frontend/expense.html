@@ -176,6 +176,8 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 .split-person input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex-shrink:0}
 .split-person .budget-input{width:86px;font-size:16px}
 .split-person .amt{min-width:78px;text-align:right;color:var(--fg2);font-variant-numeric:tabular-nums}
+.split-add{display:flex;gap:8px}
+.split-add .mini-btn{padding:7px 16px}
 .split-err{color:var(--rose)!important;font-size:13px!important}
 
 /* CONFIRM MODAL */
@@ -224,6 +226,52 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 @keyframes spin{to{transform:rotate(360deg)}}
 .load-msg{color:var(--fg2);font-size:14px;max-width:300px}
 .load-screen .btn{max-width:220px}
+
+/* DESKTOP: left navigation instead of the bottom bar, and content that uses the width */
+.nav-brand,.nav-home{display:none}
+@media (min-width:800px){
+  .shell{max-width:none;flex-direction:row}
+  .screen{padding:32px max(32px,calc((100% - 1040px)/2)) 40px}
+  .tab-bar{order:-1;position:static;flex-direction:column;width:240px;height:100%;gap:4px;padding:24px 12px;background:var(--surface);border-top:none;border-right:1px solid var(--border);overflow-y:auto}
+  .nav-brand{display:block;font-family:'Syne',sans-serif;font-weight:800;font-size:22px;padding:0 12px 16px}
+  .tab-btn,.nav-home{flex:none;display:flex;flex-direction:row;align-items:center;gap:12px;min-height:46px;padding:10px 12px;border-radius:var(--radius-sm);color:var(--fg2);text-decoration:none}
+  .tab-btn span,.nav-home span{font-family:'Syne',sans-serif;font-size:15px;font-weight:700;letter-spacing:0;text-transform:none}
+  .tab-btn:hover,.nav-home:hover{background:var(--surface2);color:var(--fg)}
+  .tab-btn.active{background:var(--accent-lo);color:var(--fg)}
+  .tab-add,.tab-add:hover,.tab-add.active{width:auto;height:auto;margin:0;background:var(--accent);color:#fff;box-shadow:none}
+  .nav-home{margin-top:auto}
+  .top-bar{padding-bottom:20px}
+  .top-bar h1{font-size:28px}
+  .top-bar .back-btn{display:none}
+  .toast{bottom:32px}
+
+  .savings-card{padding:26px 24px}
+  .savings-item.main{order:0;flex-basis:0}
+  .savings-item .savings-num,.savings-item.main .savings-num{font-size:clamp(18px,2.4vw,28px)}
+
+  #tab-add>div:last-child{max-width:600px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:28px}
+  .cat-chips{flex-wrap:wrap}
+}
+/* Two columns only once there is room beside the navigation */
+@media (min-width:1100px){
+  #tab-home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto 1fr;column-gap:24px;align-items:start}
+  #tab-home>.top-bar,#tab-home>:nth-child(2),#tab-home>:nth-child(3){grid-column:1/-1;align-self:stretch}
+  #breakdown{grid-column:1;grid-row:4/span 2}
+  #recv-section{grid-column:2;grid-row:4}
+  #budget-alerts-section{grid-column:2;grid-row:5}
+  #recv-section[hidden]~#budget-alerts-section{grid-row:4/span 2}
+  #tab-home:has(#recv-section[hidden]):has(#budget-alerts-section[hidden]) #breakdown{grid-column:1/-1}
+  #tab-home:has(#recv-section[hidden]):has(#budget-alerts-section[hidden]) #breakdown .card{display:grid;grid-template-columns:260px minmax(0,1fr);column-gap:40px;align-items:center;padding:28px!important}
+  #tab-home:has(#recv-section[hidden]):has(#budget-alerts-section[hidden]) #breakdown .chart-legend{grid-column:2;grid-row:1}
+  #tab-home:has(#recv-section[hidden]):has(#budget-alerts-section[hidden]) #breakdown #pie-empty{grid-column:1/-1}
+
+  #tab-income{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;column-gap:32px;align-items:start}
+  #tab-income>.top-bar{grid-column:1/-1}
+
+  #tab-settings{columns:2;column-gap:32px}
+  #tab-settings>.top-bar{column-span:all}
+  #tab-settings>.section{break-inside:avoid;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px}
+}
 </style>
 </head>
 <body>
@@ -274,7 +322,7 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
     <div id="recv-list"></div>
   </div>
 
-  <div class="section">
+  <div class="section" id="breakdown">
     <div class="section-title">Breakdown</div>
     <div class="card" style="padding:20px">
       <div class="pie-wrap" id="pie-wrap">
@@ -468,7 +516,8 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 </div>
 
 <!-- TAB BAR -->
-<nav class="tab-bar">
+<nav class="tab-bar" aria-label="Spendly">
+  <div class="nav-brand">Spendly</div>
   <button class="tab-btn active" data-tab="home">
     <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
     <span>Home</span>
@@ -489,6 +538,7 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
     <span>Settings</span>
   </button>
+  <a href="/" class="nav-home"><span>🏠</span><span>PocketLab home</span></a>
 </nav>
 
 </div><!-- .shell -->
@@ -526,12 +576,16 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
       <p id="split-summary"></p>
     </div>
     <p id="split-status"></p>
-    <a class="btn btn-secondary" id="split-create" href="/split.html?new=1" hidden>CREATE A SPLIT</a>
     <div id="split-form" style="display:none;flex-direction:column;gap:16px">
       <div class="input-group">
         <label class="label" for="split-group">Group or person</label>
         <select class="text-input" id="split-group"></select>
       </div>
+      <div class="input-group" id="split-new" hidden>
+        <label class="label" for="split-new-name" id="split-new-lbl"></label>
+        <div class="split-add"><input class="text-input" id="split-new-name" type="text" maxlength="30" autocomplete="off"><button type="button" class="mini-btn" id="split-new-ok">Create</button></div>
+      </div>
+      <div id="split-details" style="display:flex;flex-direction:column;gap:16px">
       <div class="input-group">
         <label class="label" for="split-desc">Description</label>
         <input class="text-input" id="split-desc" type="text" maxlength="60" autocomplete="off">
@@ -546,6 +600,12 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
         </div>
       </div>
       <div id="split-people"></div>
+      <div class="input-group" id="split-add-wrap">
+        <label class="label" for="split-add-name">Add a person</label>
+        <div class="split-add"><input class="text-input" id="split-add-name" type="text" placeholder="Their name" maxlength="40" autocomplete="off"><button type="button" class="mini-btn" id="split-add-ok">Add</button></div>
+        <p style="font-size:12px" id="split-add-hint"></p>
+      </div>
+      </div>
       <p class="split-err" id="split-err" role="alert" hidden></p>
     </div>
     <div class="modal-btns">
@@ -1123,7 +1183,6 @@ async function openSplit(t){
   $('split-status').textContent='Loading your groups…';
   $('split-status').hidden=false;
   $('split-form').style.display='none';
-  $('split-create').hidden=true;
   $('split-err').hidden=true;
   $('split-save').disabled=true;
   $('split-modal').hidden=false;
@@ -1131,27 +1190,76 @@ async function openSplit(t){
   try{list=await splitApi('/api/split/groups');}
   catch(e){if(!(e instanceof AuthError))$('split-status').textContent='Could not load your groups. Close this and try again.';return;}
   if(splitTxn!==t)return;
-  splitGroups=list.filter(g=>g.members.length>1);
-  if(!splitGroups.length){
-    $('split-status').textContent=list.length
-      ?'Nobody has joined your splits yet. Share the invite code from SplitEase, then use Split on this transaction.'
-      :'You have no groups or 1-on-1 splits yet. Create one, then use Split on this transaction.';
-    $('split-create').hidden=list.length>0;
-    return;
-  }
-  const opts=(label,l)=>l.length?`<optgroup label="${label}">${l.map(g=>`<option value="${esc(g.code)}">${esc(g.name)}</option>`).join('')}</optgroup>`:'';
-  $('split-group').innerHTML=opts('Groups',splitGroups.filter(g=>g.type!=='1on1'))+opts('1-on-1',splitGroups.filter(g=>g.type==='1on1'));
+  splitGroups=list;
   $('split-status').hidden=true;
   $('split-form').style.display='flex';
-  $('split-save').disabled=false;
-  renderSplitPeople();
+  fillSplitGroups();
+}
+
+function fillSplitGroups(code){
+  const opts=(label,l)=>l.length?`<optgroup label="${label}">${l.map(g=>`<option value="${esc(g.code)}">${esc(g.name)}</option>`).join('')}</optgroup>`:'';
+  $('split-group').innerHTML=opts('Groups',splitGroups.filter(g=>g.type!=='1on1'))+opts('1-on-1',splitGroups.filter(g=>g.type==='1on1'))
+    +'<optgroup label="Create new"><option value="new:1on1">+ New 1-on-1</option><option value="new:group">+ New group</option></optgroup>';
+  if(code)$('split-group').value=code;
+  onSplitGroup();
 }
 
 function splitGroup(){return splitGroups.find(g=>g.code===$('split-group').value)}
-$('split-group').addEventListener('change',renderSplitPeople);
+function onSplitGroup(){
+  const g=splitGroup(), one=$('split-group').value==='new:1on1';
+  $('split-new').hidden=!!g;
+  $('split-details').style.display=g?'flex':'none';
+  $('split-err').hidden=true;
+  $('split-add-name').value='';
+  if(g){
+    // A 1-on-1 made before its friend joined only has their name in the title.
+    if(g.type==='1on1'&&g.members.length<2)$('split-add-name').value=(g.name.split(' & ')[1]||'').trim();
+    $('split-people').innerHTML='';
+    renderSplitPeople();
+    return;
+  }
+  $('split-save').disabled=true;
+  $('split-new-lbl').textContent=one?"Friend's name":'Group name';
+  $('split-new-name').placeholder=one?'Who are you splitting with?':'e.g. Goa Trip, Flat';
+  $('split-new-name').value='';
+}
+$('split-group').addEventListener('change',onSplitGroup);
+
+// Runs a request from the split form, showing any error in the form.
+async function splitAction(btn,fn){
+  btn.disabled=true;$('split-err').hidden=true;
+  try{await fn();}
+  catch(e){if(!(e instanceof AuthError)){$('split-err').textContent=e.message;$('split-err').hidden=false;}}
+  btn.disabled=false;
+}
+
+$('split-new-ok').addEventListener('click',()=>{
+  const name=$('split-new-name').value.trim(), one=$('split-group').value==='new:1on1';
+  if(!name){toast('Enter a name');return;}
+  splitAction($('split-new-ok'),async()=>{
+    const me=await splitApi('/auth/me');
+    const made=await splitApi('/split/create',{groupName:one?`${me.displayName} & ${name}`:name,type:one?'1on1':'group',friendName:one?name:''});
+    splitGroups=await splitApi('/api/split/groups');
+    fillSplitGroups(made.code);
+  });
+});
+
+$('split-add-ok').addEventListener('click',()=>{
+  const name=$('split-add-name').value.trim(), g=splitGroup();
+  if(!name){toast('Enter a name');return;}
+  splitAction($('split-add-ok'),async()=>{
+    g.members.push(await splitApi('/api/split/member',{code:g.code,name}));
+    if(splitGroup()!==g)return;
+    $('split-add-name').value='';
+    renderSplitPeople();
+  });
+});
+[['split-new-name','split-new-ok'],['split-add-name','split-add-ok']].forEach(([i,b])=>
+  $(i).addEventListener('keydown',e=>{if(e.key==='Enter')$(b).click();}));
+
 $('split-types').addEventListener('click',e=>{
   const b=e.target.closest('[data-type]');
-  if(b){splitMode=b.dataset.type;renderSplitPeople();}
+  if(b){splitMode=b.dataset.type;$('split-people').innerHTML='';renderSplitPeople();}
 });
 
 function renderSplitPeople(){
@@ -1161,11 +1269,16 @@ function renderSplitPeople(){
     b.setAttribute('aria-pressed',String(b.dataset.type===splitMode));
   });
   const start={exact:'',percent:'',shares:'1'}[splitMode];
+  // Adding a person re-renders the list, so keep what was already entered.
+  const old={};
+  $('split-people').querySelectorAll('[data-mid]').forEach(i=>{old[i.dataset.mid]=i.type==='checkbox'?i.checked:i.value;});
+  $('split-add-wrap').hidden=g.type==='1on1'&&g.members.length>1;
+  $('split-add-hint').textContent=g.type==='1on1'?'They can join later with your invite code.':'They can join later with your invite code, using this same name.';
   $('split-people').innerHTML=g.members.map(m=>{
-    const name=esc(m.name)+(m.id===g.memberId?' (you)':'');
+    const name=esc(m.name)+(m.id===g.memberId?' (you)':m.pending?' <small style="color:var(--fg2)">not joined yet</small>':'');
     return splitMode==='equal'
-      ?`<label class="split-person"><input type="checkbox" data-mid="${esc(m.id)}" checked><span class="who">${name}</span><span class="amt"></span></label>`
-      :`<label class="split-person"><span class="who">${name}</span><input class="budget-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${start}" data-mid="${esc(m.id)}"><span class="amt"></span></label>`;
+      ?`<label class="split-person"><input type="checkbox" data-mid="${esc(m.id)}" ${old[m.id]===false?'':'checked'}><span class="who">${name}</span><span class="amt"></span></label>`
+      :`<label class="split-person"><span class="who">${name}</span><input class="budget-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(old[m.id]??start)}" data-mid="${esc(m.id)}"><span class="amt"></span></label>`;
   }).join('');
   updateSplitAmounts();
 }
@@ -1194,7 +1307,7 @@ function computeSplit(){
       for(let i=0;left>0;i++,left--)active[i%active.length].cents++;
     }
   }
-  if(!error&&!people.some(p=>p.cents>0&&p.memberId!==g.memberId))error='Include at least one other person';
+  if(!error&&!people.some(p=>p.cents>0&&p.memberId!==g.memberId))error=g.members.length>1?'Include at least one other person':'Add the person you are splitting with';
   return{people,error,shares:people.filter(p=>p.cents>0).map(p=>({memberId:p.memberId,amount:p.cents/100}))};
 }
 

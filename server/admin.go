@@ -25,10 +25,11 @@ func handleAdminStats(w http.ResponseWriter, r *http.Request, _ *User) {
 	}
 	ctx := r.Context()
 
-	var totalUsers, activeUsers, bannedUsers, activeSessions, splitGroups int
+	var totalUsers, activeUsers, bannedUsers, pendingUsers, activeSessions, splitGroups int
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&totalUsers)
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role IN ('user','admin')`).Scan(&activeUsers)
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'banned'`).Scan(&bannedUsers)
+	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'pending'`).Scan(&pendingUsers)
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions WHERE expires_at > ?`, time.Now().Unix()).Scan(&activeSessions)
 	store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM split_groups`).Scan(&splitGroups)
 
@@ -41,6 +42,7 @@ func handleAdminStats(w http.ResponseWriter, r *http.Request, _ *User) {
 		"totalUsers":     totalUsers,
 		"activeUsers":    activeUsers,
 		"bannedUsers":    bannedUsers,
+		"pendingUsers":   pendingUsers,
 		"activeSessions": activeSessions,
 		"splitGroups":    splitGroups,
 		"gameRooms":      gameRooms,
@@ -77,11 +79,11 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request, _ *User) {
 	if search != "" {
 		like := "%" + search + "%"
 		dbRows, err = store.db.QueryContext(ctx,
-			`SELECT id, email, display_name, role, created_at FROM users WHERE email LIKE ? OR display_name LIKE ? ORDER BY created_at DESC`,
+			`SELECT id, email, display_name, role, created_at FROM users WHERE email LIKE ? OR display_name LIKE ? ORDER BY role = 'pending' DESC, created_at DESC`,
 			like, like)
 	} else {
 		dbRows, err = store.db.QueryContext(ctx,
-			`SELECT id, email, display_name, role, created_at FROM users ORDER BY created_at DESC`)
+			`SELECT id, email, display_name, role, created_at FROM users ORDER BY role = 'pending' DESC, created_at DESC`)
 	}
 	if err != nil {
 		log.Printf("admin users: %v", err)
@@ -219,26 +221,46 @@ func handleAdminBanUser(w http.ResponseWriter, r *http.Request, actor *User) {
 		return
 	}
 	if req.UserID == actor.ID {
-		jsonErr(w, "cannot ban yourself", http.StatusBadRequest)
+		jsonErr(w, "cannot block yourself", http.StatusBadRequest)
+		return
+	}
+	if !guardPrimaryAdmin(w, r, actor, req.UserID) {
 		return
 	}
 	ctx := r.Context()
-	var targetRole string
-	if err := store.db.QueryRowContext(ctx, `SELECT role FROM users WHERE id = ?`, req.UserID).Scan(&targetRole); err != nil {
-		jsonErr(w, "user not found", http.StatusNotFound)
-		return
-	}
-	if targetRole == "admin" {
-		jsonErr(w, "cannot ban another admin", http.StatusBadRequest)
-		return
-	}
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET role = 'banned' WHERE id = ?`, req.UserID); err != nil {
 		log.Printf("admin ban: %v", err)
-		jsonErr(w, "could not ban user", http.StatusInternalServerError)
+		jsonErr(w, "could not block user", http.StatusInternalServerError)
 		return
 	}
 	store.deleteSessionsForUser(ctx, req.UserID)
 	store.auditLog(ctx, actor.ID, "ban_user", req.UserID, "")
+	jsonOK(w, map[string]bool{"ok": true})
+}
+
+func handleAdminApproveUser(w http.ResponseWriter, r *http.Request, actor *User) {
+	if r.Method != http.MethodPost {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		UserID string `json:"userId"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	res, err := store.db.ExecContext(ctx, `UPDATE users SET role = 'user' WHERE id = ? AND role = 'pending'`, req.UserID)
+	if err != nil {
+		log.Printf("admin approve: %v", err)
+		jsonErr(w, "could not approve user", http.StatusInternalServerError)
+		return
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		jsonErr(w, "user is not waiting for approval", http.StatusConflict)
+		return
+	}
+	store.auditLog(ctx, actor.ID, "approve_user", req.UserID, "")
 	jsonOK(w, map[string]bool{"ok": true})
 }
 
@@ -260,7 +282,7 @@ func handleAdminUnbanUser(w http.ResponseWriter, r *http.Request, actor *User) {
 	ctx := r.Context()
 	if _, err := store.db.ExecContext(ctx, `UPDATE users SET role = 'user' WHERE id = ? AND role = 'banned'`, req.UserID); err != nil {
 		log.Printf("admin unban: %v", err)
-		jsonErr(w, "could not unban user", http.StatusInternalServerError)
+		jsonErr(w, "could not unblock user", http.StatusInternalServerError)
 		return
 	}
 	store.auditLog(ctx, actor.ID, "unban_user", req.UserID, "")
@@ -562,6 +584,58 @@ func handleAdminMaintenance(w http.ResponseWriter, r *http.Request, actor *User)
 }
 
 // ═══════════════════════════════════════
+//  SETTINGS
+// ═══════════════════════════════════════
+
+func handleAdminSettings(w http.ResponseWriter, r *http.Request, actor *User) {
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		// Only the settings that are present change.
+		var req struct {
+			LoginDays   *int64 `json:"loginDays"`
+			SignupsOpen *bool  `json:"signupsOpen"`
+			AutoApprove *bool  `json:"autoApprove"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if d := req.LoginDays; d != nil && (*d < 1 || *d > maxLoginDays) {
+			jsonErr(w, fmt.Sprintf("login duration must be 1-%d days", maxLoginDays), http.StatusBadRequest)
+			return
+		}
+		ctx := r.Context()
+		save := func(action, detail string, err error) bool {
+			if err != nil {
+				log.Printf("save setting %s: %v", action, err)
+				jsonErr(w, "could not save settings", http.StatusInternalServerError)
+				return false
+			}
+			store.auditLog(ctx, actor.ID, action, "", detail)
+			return true
+		}
+		onOff := map[bool]string{true: "on", false: "off"}
+		if d := req.LoginDays; d != nil && !save("login_duration", fmt.Sprintf("%d days", *d), store.setLoginDays(ctx, *d)) {
+			return
+		}
+		if v := req.SignupsOpen; v != nil && !save("signups", onOff[*v], store.setFlag(ctx, "signups_closed", &store.signupsClosed, !*v)) {
+			return
+		}
+		if v := req.AutoApprove; v != nil && !save("auto_approve", onOff[*v], store.setFlag(ctx, "approve_signups", &store.approveSignups, !*v)) {
+			return
+		}
+	default:
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	jsonOK(w, map[string]any{
+		"loginDays":   store.loginDays.Load(),
+		"signupsOpen": !store.signupsClosed.Load(),
+		"autoApprove": !store.approveSignups.Load(),
+	})
+}
+
+// ═══════════════════════════════════════
 //  AUDIT LOG
 // ═══════════════════════════════════════
 
@@ -630,6 +704,10 @@ func handleAdminImpersonate(w http.ResponseWriter, r *http.Request, actor *User)
 		Scan(&target.ID, &target.Email, &target.DisplayName, &target.PasswordHash, &target.CreatedAt, &target.Role)
 	if err != nil {
 		jsonErr(w, "user not found", http.StatusNotFound)
+		return
+	}
+	if target.Role == "pending" {
+		jsonErr(w, "approve this user first", http.StatusBadRequest)
 		return
 	}
 	token, err := store.CreateSession(ctx, target)

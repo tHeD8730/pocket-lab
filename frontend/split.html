@@ -73,9 +73,9 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 .tab-btn.active .tab-icon{filter:drop-shadow(0 0 6px var(--accent))}
 
 /* Add screen FAB highlight */
-#tab-add .tab-icon{font-size:24px}
-#tab-add.active .tab-label{color:var(--success)}
-#tab-add.active .tab-icon{filter:drop-shadow(0 0 8px var(--success))}
+#tab-btn-add .tab-icon{font-size:24px}
+#tab-btn-add.active .tab-label{color:var(--success)}
+#tab-btn-add.active .tab-icon{filter:drop-shadow(0 0 8px var(--success))}
 
 /* Export tab */
 #tab-btn-export.active .tab-label{color:var(--amber)}
@@ -125,7 +125,6 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 @media (prefers-reduced-motion:reduce){.side-nav{transition:none}}
 @media (min-width:800px){
   #app{padding-left:240px}
-  .tab-bar{left:calc(50% + 120px)}
   .side-nav{transform:none;visibility:visible}
   .side-scrim,.menu-btn{display:none}
 }
@@ -149,6 +148,7 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 /* Settle row */
 .settle-list{display:flex;flex-direction:column;gap:8px}
 .settle-row{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px 14px}
+.settle-row .btn{width:auto}
 .settle-text{flex:1;font-size:13px;color:var(--fg2);line-height:1.4}
 .settle-text strong{color:var(--fg);font-weight:600}
 .settle-amount{font-family:'Syne',sans-serif;font-weight:700;font-size:14px;color:var(--rose);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -285,6 +285,43 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 .member-detail-amt{font-family:'Syne',sans-serif;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .member-detail-amt.owe{color:var(--rose)}
 .member-detail-amt.owed{color:var(--success)}
+
+/* ── DESKTOP: group tabs move into the left navigation, content uses the width ── */
+@media (min-width:800px){
+  .screen{max-width:1104px;padding:32px}
+  .dash-header h1,.app-header h1{font-size:28px!important}
+  #dash-groups{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));align-content:start;gap:12px!important}
+  .dash-title,.dash-none,#dash-groups>.empty-state{grid-column:1/-1}
+  .dash-start{max-width:360px}
+  #screen-land{max-width:560px;justify-content:center}
+  .land-hero{flex:none;padding-bottom:16px}
+
+  #screen-app .tab-bar{top:236px;bottom:auto;left:0;transform:none;width:240px;max-width:none;z-index:301;flex-direction:column;gap:4px;padding:16px 12px 0;background:none;border-top:1px solid var(--border)}
+  .tab-bar::before{content:'This split';font-family:'Syne',sans-serif;font-weight:700;font-size:13px;color:var(--fg2);padding:0 12px 6px}
+  .tab-btn{flex:none;flex-direction:row;gap:12px;min-height:42px;padding:8px 12px;border-radius:var(--radius-sm)}
+  .tab-btn:hover{background:var(--surface2)}
+  .tab-btn.active{background:var(--accent-lo)}
+  .tab-icon,#tab-btn-add .tab-icon{font-size:17px}
+  .tab-btn .tab-label,.tab-btn.active .tab-label{font-size:15px;letter-spacing:0;text-transform:none;color:var(--fg2)}
+  .tab-btn.tab-btn.active .tab-label,#tab-btn-add.active .tab-label,#tab-btn-export.active .tab-label{color:var(--fg)}
+  #btn-back-to-dash-app{display:none}
+
+  .tab-pane{padding:0!important}
+  .tab-content{padding-bottom:24px}
+  #invite-banner,#balance-cards,.export-btn-row{grid-column:1/-1}
+  .bal-card{padding:22px}
+  .bal-amount{font-size:28px}
+  #add-form-content{max-width:600px}
+  .toast{bottom:32px}
+
+  .modal-backdrop{align-items:center;justify-content:center;padding:24px}
+  .modal-sheet{width:100%;max-width:520px;border:1px solid var(--border);border-radius:24px;padding:28px}
+  .modal-handle{display:none}
+  .land-logo{font-size:48px}
+}
+@media (min-width:1100px){
+  #tab-balances .tab-content,#tab-export .tab-content{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-content:start;align-items:start}
+}
 </style>
 </head>
 <body>
@@ -523,7 +560,7 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
       <span class="tab-icon">🧾</span>
       <span class="tab-label">Expenses</span>
     </button>
-    <button class="tab-btn" data-tab="add" id="tab-add" id="tab-btn-add">
+    <button class="tab-btn" data-tab="add" id="tab-btn-add">
       <span class="tab-icon">➕</span>
       <span class="tab-label">Add</span>
     </button>
@@ -795,9 +832,9 @@ document.getElementById('btn-back-mode-2').addEventListener('click', () => {
   selectedMode = '';
 });
 
-async function doCreate(groupName, memberName, type) {
+async function doCreate(groupName, memberName, type, friendName) {
   try {
-    const res = await postJSON('/split/create', { groupName, memberName, type });
+    const res = await postJSON('/split/create', { groupName, memberName, type, friendName });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast('⚠ ' + (data.error || 'Could not create group')); return; }
     myMemberID = data.memberId;
@@ -823,7 +860,7 @@ document.getElementById('btn-create-1on1').addEventListener('click', async () =>
   if (!name) { toast('Enter your name'); return; }
   if (!friend) { toast("Enter your friend's name"); return; }
   document.getElementById('btn-create-1on1').disabled = true;
-  await doCreate(`${name} & ${friend}`, name, '1on1');
+  await doCreate(`${name} & ${friend}`, name, '1on1', friend);
   document.getElementById('btn-create-1on1').disabled = false;
 });
 
@@ -1156,7 +1193,7 @@ function renderMembers() {
   el.innerHTML = G.members.map(m => `
     <div class="member-chip" data-mid="${esc(m.id)}">
       <div class="member-avatar" style="background:${avatarColor(m.id)}">${esc(initial(m.name))}</div>
-      ${esc(m.name)}${m.id === myMemberID ? ' (you)' : ''}
+      ${esc(m.name)}${m.id === myMemberID ? ' (you)' : ''}${m.pending ? ' · not joined' : ''}
     </div>`).join('');
 }
 
@@ -1588,7 +1625,7 @@ function renderExportTab() {
       <div class="stat-row"><span class="stat-label">Total expenses</span><span class="stat-value">${expenses.length}</span></div>
       <div class="stat-row"><span class="stat-label">Total spend</span><span class="stat-value">${fmt(totalSpend)}</span></div>
       <div class="stat-row"><span class="stat-label">${memberLabel} paid</span><span class="stat-value">${fmt(myPaid)}</span></div>
-      <div class="stat-row"><span class="stat-label">${memberLabel}'s share</span><span class="stat-value">${fmt(mySpend)}</span></div>
+      <div class="stat-row"><span class="stat-label">${memberFilter ? memberLabel + "'s" : 'Your'} share</span><span class="stat-value">${fmt(mySpend)}</span></div>
       <div class="stat-row"><span class="stat-label">Settlements</span><span class="stat-value">${settlements.length} (${fmt(totalSettled)})</span></div>
     `;
   }
@@ -1945,11 +1982,6 @@ async function boot() {
     }
     showLand('join');
     document.getElementById('land-join-code').value = urlCode;
-    return;
-  }
-  if (params.has('new')) {
-    history.replaceState(null, '', location.pathname);
-    showLand('create');
     return;
   }
   setNav('dash');

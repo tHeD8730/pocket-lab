@@ -106,6 +106,11 @@ input::placeholder { color: var(--fg3); }
   background: var(--rose-lo); border: 1px solid rgba(247,106,142,.3); color: var(--rose);
   border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.875rem; margin-bottom: 16px;
 }
+[hidden] { display: none !important; }
+.notice {
+  background: var(--accent-lo); border: 1px solid var(--accent); color: var(--fg);
+  border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.875rem; margin-bottom: 16px;
+}
 </style>
 </head>
 <body>
@@ -122,6 +127,8 @@ input::placeholder { color: var(--fg3); }
   </div>
 
   <div id="error-msg" class="error-msg" role="alert" hidden></div>
+
+  <div id="notice" class="notice" role="status" hidden></div>
 
   <form id="login-form" novalidate>
     <div class="form-group">
@@ -153,7 +160,7 @@ input::placeholder { color: var(--fg3); }
         <input type="password" id="reg-password" placeholder="8–72 characters" required autocomplete="new-password" minlength="8" maxlength="72">
         <button type="button" class="pw-toggle" data-for="reg-password">Show</button>
       </div>
-      <div class="hint">At least 8 characters.</div>
+      <div class="hint" id="reg-hint">At least 8 characters.</div>
     </div>
     <button class="btn" type="submit" id="reg-btn">Create Account</button>
   </form>
@@ -175,6 +182,23 @@ function safeNext() {
 
 const $ = id => document.getElementById(id);
 
+function showNotice(msg) { $('notice').textContent = msg; $('notice').hidden = false; }
+
+(async () => {
+  try {
+    const r = await fetch('/auth/signup');
+    if (!r.ok) return;
+    const s = await r.json();
+    if (!s.open) {
+      switchTab('login');
+      document.querySelector('.tabs').hidden = true;
+      $('form-sub').textContent = 'Sign in to access your apps. New sign-ups are turned off.';
+    } else if (!s.autoApprove) {
+      $('reg-hint').textContent = 'At least 8 characters. An admin approves new accounts before you can sign in.';
+    }
+  } catch {}
+})();
+
 function switchTab(tab) {
   const isLogin = tab === 'login';
   $('tab-login').classList.toggle('active', isLogin);
@@ -184,6 +208,7 @@ function switchTab(tab) {
   $('form-title').textContent = isLogin ? 'Welcome back' : 'Create account';
   $('form-sub').textContent = isLogin ? 'Sign in to access your apps' : 'Get started with PocketLab';
   hideError();
+  $('notice').hidden = true;
 }
 $('tab-login').addEventListener('click', () => switchTab('login'));
 $('tab-register').addEventListener('click', () => switchTab('register'));
@@ -214,6 +239,12 @@ async function submitAuth(url, payload) {
     if (data && data.error) showError(data.error);
     else if (r.status === 429) showError('Too many attempts, try again in a few minutes');
     else showError(`Something went wrong (${r.status}), please try again`);
+    return;
+  }
+  if (data && data.pending) {
+    switchTab('login');
+    $('login-email').value = payload.email;
+    showNotice('Account created. You can sign in once an admin approves it.');
     return;
   }
   location.replace(safeNext());

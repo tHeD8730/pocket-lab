@@ -307,3 +307,36 @@ func handleSplitSettleLinked(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	jsonOK(w, map[string]bool{"ok": true})
 }
+
+// handleSplitAddMember adds someone by name, so expenses can be split with them before they join.
+func handleSplitAddMember(w http.ResponseWriter, r *http.Request, u *User) {
+	if r.Method != http.MethodPost {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	room, memberID, err := splitRoomFor(r.Context(), req.Code, u.ID)
+	if err != nil {
+		splitHTTPErr(w, err)
+		return
+	}
+	var added SplitMember
+	err = room.mutate(r.Context(), func() string {
+		if msg := applyAddMember(room, memberID, req.Name); msg != "" {
+			return msg
+		}
+		added = room.group.Members[len(room.group.Members)-1]
+		return ""
+	})
+	if err != nil {
+		splitHTTPErr(w, err)
+		return
+	}
+	jsonOK(w, added)
+}

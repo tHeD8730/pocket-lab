@@ -38,6 +38,7 @@ A two-player strategy game. Sticks sit in 4 to 11 rows (1, 3, 5, 7…). An optio
 ### SplitEase (Splitwise-style bill splitting)
 - **Groups** or **1-on-1** splits, joined with a 6-character code or a shareable invite link (`/split.html?join=CODE`).
 - **Real-time sync**: every member sees changes instantly over WebSockets.
+- Add people by name before they join. When they join with that name (any name in a 1-on-1), they take over their existing balance.
 - Four split types: **equal, exact amounts, percentages, shares**.
 - **Simplify debts** toggle, which settles everything in the fewest transactions.
 - Record settlements, comment on expenses, and an activity feed.
@@ -49,6 +50,9 @@ A two-player strategy game. Sticks sit in 4 to 11 rows (1, 3, 5, 7…). An optio
 ### Admin panel
 - Stats, users, split groups, maintenance mode and an audit log at `/admin.html`.
 - **Broadcasts** to all users or selected users.
+- **Block / unblock** any account except the primary admin and your own. Blocking logs them out immediately.
+- **Sign-ups**: turn new accounts off, or turn off auto-approve so each one waits for an admin.
+- **Login duration**: how many days a login lasts (1–365, default 30).
 - Any admin can make or remove other admins. The primary admin (`ADMIN_EMAIL`) can't be demoted, reset or impersonated by others.
 - Passwords are stored only as hashes, so nobody can view them. Admins can set a new one instead.
 
@@ -57,7 +61,7 @@ A two-player strategy game. Sticks sit in 4 to 11 rows (1, 3, 5, 7…). An optio
 ## Security
 
 - Passwords are hashed with bcrypt and must be 8–72 characters.
-- Sessions use an HttpOnly cookie valid for 30 days, marked `Secure` automatically behind HTTPS.
+- Sessions use an HttpOnly cookie valid for 30 days by default (set in the admin panel), marked `Secure` automatically behind HTTPS.
 - Login and registration are rate-limited to 20 attempts per IP per 10 minutes.
 - All user text is escaped before rendering, and CSV exports are protected against spreadsheet formula injection.
 - WebSocket origin checks are on, and request bodies are size-limited.
@@ -171,6 +175,7 @@ pocket-lab/
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/auth/register` | — | `{email, displayName, password}` → creates an account and signs in |
+| GET | `/auth/signup` | — | Whether sign-ups are open and auto-approved |
 | POST | `/auth/login` | — | `{email, password}` → signs in |
 | POST | `/auth/logout` | — | Ends the session |
 | GET | `/auth/me` | ✓ | Current user |
@@ -178,6 +183,7 @@ pocket-lab/
 | POST | `/split/create` | ✓ | `{groupName, memberName, type}` → `{code, memberId}` |
 | GET | `/api/split/groups` | ✓ | Your groups with balances |
 | POST | `/api/split/leave` | ✓ | `{code}` hides a group from your dashboard |
+| POST | `/api/split/member` | ✓ | `{code, name}` adds someone by name before they join |
 | GET | `/api/split/links` | ✓ | Your expenses added from Spendly, with what is still owed |
 | POST | `/api/split/expense` | ✓ | `{code, txnId, expense}` adds a Spendly transaction to a group |
 | POST | `/api/split/expense/settle` | ✓ | `{code, expenseId}` marks it as fully paid back |

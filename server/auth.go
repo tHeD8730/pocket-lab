@@ -14,8 +14,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/tursodatabase/libsql-client-go/libsql"
@@ -24,13 +26,14 @@ import (
 )
 
 const (
-	sessionTTL      = 30 * 24 * time.Hour
-	sessionCookie   = "se_session"
-	maxBodyBytes    = 2 << 20
-	minPasswordLen  = 8
-	maxPasswordLen  = 72 // bcrypt limit
-	maxDisplayName  = 40
-	bcryptCost      = 12
+	defaultLoginDays = 30
+	maxLoginDays     = 365
+	sessionCookie    = "se_session"
+	maxBodyBytes     = 2 << 20
+	minPasswordLen   = 8
+	maxPasswordLen   = 72 // bcrypt limit
+	maxDisplayName   = 40
+	bcryptCost       = 12
 )
 
 type User struct {
@@ -65,6 +68,12 @@ type AuthStore struct {
 	dummyHash []byte
 	// primaryAdmin is the ADMIN_EMAIL account: always an admin, and off limits to other admins.
 	primaryAdmin string
+	loginDays    atomic.Int64 // how long a login lasts; set from the admin panel
+	loginDaysMu  sync.Mutex   // serializes changes to loginDays
+
+	// Both off by default: anyone can sign up and start right away.
+	signupsClosed  atomic.Bool
+	approveSignups atomic.Bool // new accounts wait as role "pending" until an admin approves them
 }
 
 var store *AuthStore
@@ -105,6 +114,9 @@ func newAuthStore(dataDir string) (*AuthStore, error) {
 	s := &AuthStore{db: db, sessions: make(map[string]cachedSession), dummyHash: dummy}
 	if err := s.migrate(ctx); err != nil {
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if err := s.loadSettings(ctx); err != nil {
+		return nil, fmt.Errorf("load settings: %w", err)
 	}
 	adminEmail := os.Getenv("ADMIN_EMAIL")
 	if adminEmail == "" {
@@ -176,6 +188,10 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			created_at INTEGER NOT NULL,
 			expires_at INTEGER NOT NULL
 		)`,
+		`CREATE TABLE IF NOT EXISTS app_settings (
+			key   TEXT PRIMARY KEY,
+			value TEXT NOT NULL
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
@@ -189,6 +205,77 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+func (s *AuthStore) loadSettings(ctx context.Context) error {
+	s.loginDays.Store(defaultLoginDays)
+	s.signupsClosed.Store(false)
+	s.approveSignups.Store(false)
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM app_settings`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return err
+		}
+		switch k {
+		case "login_days":
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 1 && n <= maxLoginDays {
+				s.loginDays.Store(n)
+			}
+		case "signups_closed":
+			s.signupsClosed.Store(v == "true")
+		case "approve_signups":
+			s.approveSignups.Store(v == "true")
+		}
+	}
+	return rows.Err()
+}
+
+// setFlag saves an on/off setting and then applies it.
+func (s *AuthStore) setFlag(ctx context.Context, key string, flag *atomic.Bool, on bool) error {
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO app_settings (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, strconv.FormatBool(on)); err != nil {
+		return err
+	}
+	flag.Store(on)
+	return nil
+}
+
+// setLoginDays changes how long a login lasts. Existing sessions move by the same amount, so the
+// new limit counts from when each person logged in.
+func (s *AuthStore) setLoginDays(ctx context.Context, days int64) error {
+	s.loginDaysMu.Lock()
+	defer s.loginDaysMu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET expires_at = expires_at + ?`, (days-s.loginDays.Load())*86400); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO app_settings (key, value) VALUES ('login_days', ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`, strconv.FormatInt(days, 10)); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.loginDays.Store(days)
+	s.mu.Lock()
+	clear(s.sessions) // reload expiry times from the DB
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *AuthStore) loginTTL() time.Duration {
+	return time.Duration(s.loginDays.Load()) * 24 * time.Hour
 }
 
 func (s *AuthStore) promoteAdmin(ctx context.Context, email string) error {
@@ -211,6 +298,7 @@ func (s *AuthStore) deleteSessionsForUser(ctx context.Context, userID string) {
 		log.Printf("delete sessions for user: %v", err)
 	}
 	s.forgetCachedSessions(userID)
+	closeSplitConns(userID)
 }
 
 // forgetCachedSessions makes the user's next request reload their account (e.g. a new role) from the DB.
@@ -266,10 +354,14 @@ func (s *AuthStore) Register(ctx context.Context, email, displayName, password s
 		DisplayName:  displayName,
 		PasswordHash: string(hash),
 		CreatedAt:    time.Now().Unix(),
+		Role:         "user",
+	}
+	if s.approveSignups.Load() {
+		u.Role = "pending"
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?,?,?,?,?)`,
-		u.ID, u.Email, u.DisplayName, u.PasswordHash, u.CreatedAt)
+		`INSERT INTO users (id, email, display_name, password_hash, created_at, role) VALUES (?,?,?,?,?,?)`,
+		u.ID, u.Email, u.DisplayName, u.PasswordHash, u.CreatedAt, u.Role)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, errors.New("an account with this email already exists")
@@ -305,12 +397,15 @@ func (s *AuthStore) Login(ctx context.Context, email, password string) (*User, e
 	if u.Role == "banned" {
 		return nil, errors.New("your account has been suspended")
 	}
+	if u.Role == "pending" {
+		return nil, errors.New("your account is waiting for an admin to approve it")
+	}
 	return u, nil
 }
 
 func (s *AuthStore) CreateSession(ctx context.Context, u *User) (string, error) {
 	token := genHexID(32)
-	exp := time.Now().Add(sessionTTL).Unix()
+	exp := time.Now().Add(s.loginTTL()).Unix()
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO sessions (token, user_id, expires_at) VALUES (?,?,?)`, token, u.ID, exp); err != nil {
 		return "", err
@@ -476,7 +571,7 @@ func requireAdmin(next func(http.ResponseWriter, *http.Request, *User)) http.Han
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
-	maxAge := int(sessionTTL.Seconds())
+	maxAge := int(store.loginTTL().Seconds())
 	if token == "" {
 		maxAge = -1
 	}
@@ -521,12 +616,26 @@ func handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if store.signupsClosed.Load() {
+		jsonErr(w, "new sign-ups are turned off", http.StatusForbidden)
+		return
+	}
 	u, err := store.Register(r.Context(), req.Email, req.DisplayName, req.Password)
 	if err != nil {
 		jsonErr(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if u.Role == "pending" {
+		jsonOK(w, map[string]bool{"pending": true})
+		return
+	}
 	startSession(w, r, u)
+}
+
+// handleSignupInfo tells the login page whether to offer account creation.
+func handleSignupInfo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	jsonOK(w, map[string]bool{"open": !store.signupsClosed.Load(), "autoApprove": !store.approveSignups.Load()})
 }
 
 func handleLogin(w http.ResponseWriter, r *http.Request) {

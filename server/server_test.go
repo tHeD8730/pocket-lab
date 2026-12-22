@@ -469,3 +469,152 @@ func TestReceivablesFollowGroupBalance(t *testing.T) {
 		t.Fatalf("offset debt: %+v", r)
 	}
 }
+
+func TestSplitBeforeFriendJoins(t *testing.T) {
+	srv := setupServer(t)
+	asha := newUser(t, srv, "asha@example.com", "Asha")
+	ben := newUser(t, srv, "ben@example.com", "Ben")
+	for _, typ := range []string{"group", "1on1"} {
+		var made struct{ Code, MemberId string }
+		postJSON(t, asha, srv.URL+"/split/create", map[string]string{"groupName": "Trip", "type": typ}, &made)
+		var m SplitMember
+		add := map[string]string{"code": made.Code, "name": "Benny"}
+		if c := postJSON(t, ben, srv.URL+"/api/split/member", add, nil); c != 404 {
+			t.Fatalf("outsider added a member: %d", c)
+		}
+		if c := postJSON(t, asha, srv.URL+"/api/split/member", add, &m); c != 200 || !m.Pending {
+			t.Fatalf("add member: %d %+v", c, m)
+		}
+		if c := postJSON(t, asha, srv.URL+"/api/split/member", add, nil); c != 400 {
+			t.Fatalf("duplicate name accepted: %d", c)
+		}
+		if c := postJSON(t, asha, srv.URL+"/api/split/expense", map[string]any{"code": made.Code, "txnId": typ, "expense": map[string]any{
+			"description": "Cab", "amount": 40, "shares": []map[string]any{{"memberId": m.ID, "amount": 40}}}}, nil); c != 200 {
+			t.Fatalf("split with pending member: %d", c)
+		}
+		// The friend takes over the balance: by name in a group, under any free name in a 1-on-1.
+		name := map[string]string{"group": "benny", "1on1": "Ben"}[typ]
+		st := sendRecv(t, dialSplit(t, srv, ben), map[string]string{"type": "join", "groupCode": made.Code, "memberName": name})
+		if st.MemberID != m.ID || len(st.Group.Members) != 2 || st.Group.Members[1].Pending || st.Group.balanceOf(m.ID) != -40 {
+			t.Fatalf("%s: friend did not take over: %+v", typ, st)
+		}
+		// Once claimed, nobody else can take that identity.
+		eve := newUser(t, srv, typ+"-eve@example.com", "Eve")
+		if st := sendRecv(t, dialSplit(t, srv, eve), map[string]string{"type": "join", "groupCode": made.Code, "memberName": name}); st.Type != "error" {
+			t.Fatalf("claimed member taken again: %+v", st)
+		}
+	}
+}
+
+func TestBlockAndLoginDuration(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "boss@example.com")
+	srv := setupServer(t)
+	boss := newUser(t, srv, "boss@example.com", "Boss")
+	ben := newUser(t, srv, "ben@example.com", "Ben")
+	id := func(email string) (id string) {
+		store.db.QueryRow(`SELECT id FROM users WHERE email = ?`, email).Scan(&id)
+		return
+	}
+	bossID, benID := id("boss@example.com"), id("ben@example.com")
+	store.db.Exec(`UPDATE users SET role = 'admin'`)
+	store.forgetCachedSessions(bossID)
+	store.forgetCachedSessions(benID)
+	me := func(c *http.Client) int { var v any; return getJSON(t, c, srv.URL+"/auth/me", &v) }
+
+	// Block another admin: signed out, open SplitEase tab cut off, login refused until unblocked.
+	if c := postJSON(t, ben, srv.URL+"/admin/users/ban", map[string]string{"userId": bossID}, nil); c != 403 {
+		t.Fatalf("primary admin blocked: %d", c)
+	}
+	var made struct{ Code string }
+	postJSON(t, ben, srv.URL+"/split/create", map[string]string{"groupName": "Trip"}, &made)
+	conn := dialSplit(t, srv, ben)
+	sendRecv(t, conn, map[string]string{"type": "join", "groupCode": made.Code})
+	if c := postJSON(t, boss, srv.URL+"/admin/users/ban", map[string]string{"userId": benID}, nil); c != 200 {
+		t.Fatalf("block: %d", c)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, _, err := conn.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("blocked user's connection stayed open: %v", err)
+	}
+	login := func() int {
+		return postJSON(t, ben, srv.URL+"/auth/login", map[string]string{"email": "ben@example.com", "password": "password123"}, nil)
+	}
+	if me(ben) != 401 || login() != 401 {
+		t.Fatal("blocked user still has access")
+	}
+	postJSON(t, boss, srv.URL+"/admin/users/unban", map[string]string{"userId": benID}, nil)
+	if c := login(); c != 200 {
+		t.Fatalf("login after unblock: %d", c)
+	}
+
+	// Ben logged in 10 days ago; cutting the limit to 7 days ends his session but not the admin's.
+	store.db.Exec(`UPDATE sessions SET expires_at = expires_at - 10*86400 WHERE user_id = ?`, benID)
+	set := func(days int) int {
+		return postJSON(t, boss, srv.URL+"/admin/settings", map[string]int{"loginDays": days}, nil)
+	}
+	if set(0) != 400 || set(366) != 400 || set(7) != 200 {
+		t.Fatal("login duration validation")
+	}
+	if me(ben) != 401 || me(boss) != 200 {
+		t.Fatal("new limit not applied to existing sessions")
+	}
+	body := strings.NewReader(`{"email":"ben@example.com","password":"password123"}`)
+	resp, err := http.Post(srv.URL+"/auth/login", "application/json", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ck := resp.Cookies(); len(ck) != 1 || ck[0].MaxAge != 7*86400 {
+		t.Fatalf("cookie: %+v", ck)
+	}
+	store.loginDays.Store(0)
+	if err := store.loadSettings(context.Background()); err != nil || store.loginDays.Load() != 7 {
+		t.Fatalf("setting not persisted: %v %d", err, store.loginDays.Load())
+	}
+}
+
+func TestSignupControls(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "boss@example.com")
+	srv := setupServer(t)
+	boss := newUser(t, srv, "boss@example.com", "Boss")
+	store.db.Exec(`UPDATE users SET role = 'admin'`)
+	var me UserPublic
+	getJSON(t, boss, srv.URL+"/auth/me", &me)
+	store.forgetCachedSessions(me.ID)
+	set := func(key string, on bool) {
+		t.Helper()
+		if c := postJSON(t, boss, srv.URL+"/admin/settings", map[string]bool{key: on}, nil); c != 200 {
+			t.Fatalf("set %s: %d", key, c)
+		}
+	}
+	jar, _ := cookiejar.New(nil)
+	ben := &http.Client{Jar: jar}
+	cred := map[string]string{"email": "ben@example.com", "displayName": "Ben", "password": "password123"}
+
+	set("signupsOpen", false)
+	if c := postJSON(t, ben, srv.URL+"/auth/register", cred, nil); c != 403 {
+		t.Fatalf("registered while closed: %d", c)
+	}
+	set("signupsOpen", true)
+	set("autoApprove", false)
+	if err := store.loadSettings(context.Background()); err != nil || !store.approveSignups.Load() || store.signupsClosed.Load() {
+		t.Fatal("settings not persisted")
+	}
+	var reg struct{ Pending bool }
+	if c := postJSON(t, ben, srv.URL+"/auth/register", cred, &reg); c != 200 || !reg.Pending {
+		t.Fatalf("register: %d %+v", c, reg)
+	}
+	var v any
+	if getJSON(t, ben, srv.URL+"/auth/me", &v) != 401 || postJSON(t, ben, srv.URL+"/auth/login", cred, nil) != 401 {
+		t.Fatal("pending user got in")
+	}
+	var id string
+	store.db.QueryRow(`SELECT id FROM users WHERE email = 'ben@example.com'`).Scan(&id)
+	if c := postJSON(t, boss, srv.URL+"/admin/users/approve", map[string]string{"userId": id}, nil); c != 200 {
+		t.Fatalf("approve: %d", c)
+	}
+	if c := postJSON(t, ben, srv.URL+"/auth/login", cred, nil); c != 200 {
+		t.Fatalf("login after approval: %d", c)
+	}
+}

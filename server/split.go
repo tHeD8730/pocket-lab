@@ -32,8 +32,9 @@ const (
 // ═══════════════════════════════════════
 
 type SplitMember struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Pending bool   `json:"pending,omitempty"` // added by name; no account has joined as them yet
 }
 
 type SplitShare struct {
@@ -119,6 +120,24 @@ func (g *SplitGroup) nameTaken(name string) bool {
 	return false
 }
 
+// claimable finds the pending member a joining person should take over: the one with their name or,
+// in a 1-on-1, the friend being waited for whatever name they were given.
+func (g *SplitGroup) claimable(name string) *SplitMember {
+	for i := range g.Members {
+		if m := &g.Members[i]; m.Pending && strings.EqualFold(m.Name, name) {
+			return m
+		}
+	}
+	if g.Type == "1on1" && !g.nameTaken(name) {
+		for i := range g.Members {
+			if g.Members[i].Pending {
+				return &g.Members[i]
+			}
+		}
+	}
+	return nil
+}
+
 func (g *SplitGroup) balanceOf(id string) float64 {
 	b := 0.0
 	for _, e := range g.Expenses {
@@ -174,6 +193,22 @@ type SplitConn struct {
 	userID   string
 	room     *SplitGroupRoom
 	memberID string
+}
+
+// splitConns tracks every open connection, so ending someone's sessions also cuts off open tabs.
+var splitConns = struct {
+	sync.Mutex
+	open map[*SplitConn]bool
+}{open: make(map[*SplitConn]bool)}
+
+func closeSplitConns(userID string) {
+	splitConns.Lock()
+	defer splitConns.Unlock()
+	for c := range splitConns.open {
+		if c.userID == userID {
+			go c.conn.CloseNow()
+		}
+	}
 }
 
 func (c *SplitConn) trySend(data []byte) {
@@ -336,6 +371,7 @@ func handleSplitCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		GroupName  string `json:"groupName"`
 		MemberName string `json:"memberName"`
 		Type       string `json:"type"`
+		FriendName string `json:"friendName"` // 1-on-1 only: added right away so expenses can be split before they join
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -352,6 +388,12 @@ func handleSplitCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	typ := "group"
 	if req.Type == "1on1" {
 		typ = "1on1"
+	}
+
+	friendName := cleanText(req.FriendName, maxMemberName)
+	if typ == "1on1" && strings.EqualFold(friendName, memberName) {
+		jsonErr(w, "use a different name for your friend", http.StatusBadRequest)
+		return
 	}
 
 	ctx := r.Context()
@@ -376,6 +418,9 @@ func handleSplitCreate(w http.ResponseWriter, r *http.Request, u *User) {
 			Activity:    []ActivityEntry{},
 			CreatedAt:   now,
 		},
+	}
+	if typ == "1on1" && friendName != "" {
+		room.group.Members = append(room.group.Members, SplitMember{ID: genID(), Name: friendName, Pending: true})
 	}
 	room.logLocked("member_joined", memberID, "", memberName+" created the group")
 
@@ -501,6 +546,18 @@ func handleSplitWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(256 << 10)
 	c := &SplitConn{conn: conn, send: make(chan []byte, 128), userID: u.ID}
+	splitConns.Lock()
+	splitConns.open[c] = true
+	splitConns.Unlock()
+	defer func() {
+		splitConns.Lock()
+		delete(splitConns.open, c)
+		splitConns.Unlock()
+	}()
+	if sessionFromReq(r) == nil { // signed out while connecting
+		conn.CloseNow()
+		return
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go splitWritePump(ctx, c)
@@ -650,16 +707,23 @@ func splitJoin(ctx context.Context, c *SplitConn, msg SplitInMsg) {
 			splitSendError(c, "enter your name to join")
 			return
 		}
-		if room.group.nameTaken(name) {
+		membersBefore := append([]SplitMember(nil), room.group.Members...)
+		claim := room.group.claimable(name)
+		if claim == nil && room.group.nameTaken(name) {
 			splitSendError(c, "“"+name+"” is already in this group — use a different name")
 			return
 		}
-		memberID = genID()
-		room.group.Members = append(room.group.Members, SplitMember{ID: memberID, Name: name})
+		if claim != nil {
+			memberID = claim.ID
+			claim.Name, claim.Pending = name, false
+		} else {
+			memberID = genID()
+			room.group.Members = append(room.group.Members, SplitMember{ID: memberID, Name: name})
+		}
 		room.logLocked("member_joined", memberID, "", name+" joined the group")
 		if err := room.persistLocked(ctx); err != nil {
 			log.Printf("split join persist: %v", err)
-			room.group.Members = room.group.Members[:len(room.group.Members)-1]
+			room.group.Members = membersBefore
 			splitSendError(c, "could not join, please retry")
 			return
 		}
@@ -683,6 +747,23 @@ func splitJoin(ctx context.Context, c *SplitConn, msg SplitInMsg) {
 			}
 		}
 	}
+}
+
+func applyAddMember(room *SplitGroupRoom, actor, name string) string {
+	g := &room.group
+	name = cleanText(name, maxMemberName)
+	switch {
+	case name == "":
+		return "enter a name"
+	case g.nameTaken(name):
+		return "“" + name + "” is already in this group"
+	case g.Type == "1on1" && len(g.Members) >= 2:
+		return "a 1-on-1 can only have two people"
+	}
+	m := SplitMember{ID: genID(), Name: name, Pending: true}
+	g.Members = append(g.Members, m)
+	room.logLocked("member_joined", actor, m.ID, fmt.Sprintf("%s added %s", g.memberName(actor), name))
+	return ""
 }
 
 func applyAddExpense(room *SplitGroupRoom, actor string, in *SplitExpense) string {

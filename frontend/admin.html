@@ -72,6 +72,15 @@
   .badge-user  { background: rgba(76,175,80,0.2); color: #81c784; border: 1px solid #388e3c; }
   .badge-banned{ background: rgba(244,67,54,0.2); color: #e57373; border: 1px solid #c62828; }
 
+  .badge-pending { background: rgba(255,152,0,0.2); color: #ffb74d; border: 1px solid #ef6c00; }
+  .nav-count { background: var(--accent); color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 0.7rem; font-weight: 700; }
+  .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+  .switch-row + .switch-row { border-top: 1px solid var(--border); }
+  .switch-row small { display: block; color: var(--text-muted); font-size: 0.8rem; margin-top: 3px; }
+  .switch-row .toggle { flex-shrink: 0; }
+  .toggle input:disabled + .toggle-slider { opacity: 0.4; cursor: not-allowed; }
+  .toggle input:focus-visible + .toggle-slider { outline: 2px solid var(--text); }
+
   /* BUTTONS */
   button, .btn {
     padding: 6px 14px; border-radius: 6px; border: none; cursor: pointer; font-size: 0.82rem;
@@ -135,7 +144,7 @@
   .alert-error { background: rgba(244,67,54,0.15); border: 1px solid #c62828; color: #e57373; }
 
   /* HIDDEN */
-  .hidden { display: none !important; }
+  .hidden, [hidden] { display: none !important; }
 
   /* SPINNER */
   .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.2); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; }
@@ -151,6 +160,8 @@
     #sidebar { width: 72px; }
     #sidebar h1, #sidebar .subtitle, #sidebar .user-info { display: none; }
     #sidebar nav a { flex-direction: column; gap: 4px; padding: 12px 4px; font-size: 0.66rem; text-align: center; line-height: 1.2; }
+    #sidebar nav a { position: relative; }
+    #sidebar .nav-count { position: absolute; top: 6px; right: 10px; }
     #sidebar nav a .icon { font-size: 1.3rem; width: auto; }
     #main { min-width: 0; }
     #topbar { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
@@ -165,9 +176,10 @@
   <div class="subtitle">Admin Panel</div>
   <nav>
     <a class="active" data-tab="dashboard"><span class="icon">📊</span><span>Dashboard</span></a>
-    <a data-tab="users"><span class="icon">👥</span><span>Users</span></a>
+    <a data-tab="users"><span class="icon">👥</span><span>Users</span><span class="nav-count" id="pending-count" hidden></span></a>
     <a data-tab="groups"><span class="icon">💸</span><span>Split Groups</span></a>
     <a data-tab="broadcast"><span class="icon">📢</span><span>Broadcast</span></a>
+    <a data-tab="settings"><span class="icon">⚙️</span><span>Settings</span></a>
     <a data-tab="audit"><span class="icon">📋</span><span>Audit Log</span></a>
   </nav>
   <div class="user-info">
@@ -197,7 +209,8 @@
       <div class="stat-grid" id="stat-grid">
         <div class="stat-card"><div class="label">Total Users</div><div class="value" id="s-total">—</div></div>
         <div class="stat-card"><div class="label">Active Users</div><div class="value green" id="s-active">—</div></div>
-        <div class="stat-card"><div class="label">Banned</div><div class="value red" id="s-banned">—</div></div>
+        <div class="stat-card"><div class="label">Waiting approval</div><div class="value yellow" id="s-pending">—</div></div>
+        <div class="stat-card"><div class="label">Blocked</div><div class="value red" id="s-banned">—</div></div>
         <div class="stat-card"><div class="label">Active Sessions</div><div class="value" id="s-sessions">—</div></div>
         <div class="stat-card"><div class="label">Split Groups</div><div class="value" id="s-groups">—</div></div>
         <div class="stat-card"><div class="label">Game Rooms</div><div class="value yellow" id="s-rooms">—</div></div>
@@ -262,6 +275,31 @@
           <input type="number" id="broadcast-expiry" value="60" min="1" max="10080" style="width:120px">
         </div>
         <button class="btn btn-primary" onclick="sendBroadcast()">Send Broadcast</button>
+      </div>
+    </div>
+
+    <!-- SETTINGS TAB -->
+    <div id="tab-settings" class="hidden">
+      <div id="alert-settings"></div>
+      <div class="section-title">Sign-ups</div>
+      <div style="max-width:520px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:12px 24px">
+        <div class="switch-row">
+          <div>Allow new sign-ups<small>When off, nobody can create an account.</small></div>
+          <label class="toggle"><input type="checkbox" id="set-signups" aria-label="Allow new sign-ups" onchange="saveSwitch(this,'signupsOpen')"><span class="toggle-slider"></span></label>
+        </div>
+        <div class="switch-row">
+          <div>Auto-approve<small>When off, every new account waits until an admin approves it in Users. Turning it back on doesn't approve accounts already waiting.</small></div>
+          <label class="toggle"><input type="checkbox" id="set-approve" aria-label="Auto-approve new accounts" onchange="saveSwitch(this,'autoApprove')"><span class="toggle-slider"></span></label>
+        </div>
+      </div>
+      <div class="section-title">Login</div>
+      <div style="max-width:520px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:24px">
+        <div class="form-group">
+          <label for="login-days">Log users out after (days)</label>
+          <input type="number" id="login-days" min="1" max="365" step="1" style="width:120px">
+        </div>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:16px">Counted from when each person logged in, for everyone including admins. Default is 30. A shorter time applies right away. A longer time applies from the next login.</p>
+        <button class="btn btn-primary" onclick="saveSettings()">Save</button>
       </div>
     </div>
 
@@ -335,12 +373,13 @@ function switchTab(tab) {
   document.querySelectorAll('#sidebar nav a').forEach(a => a.classList.toggle('active', a.dataset.tab === tab));
   document.querySelectorAll('#content > div[id^="tab-"]').forEach(d => d.classList.add('hidden'));
   document.getElementById('tab-' + tab).classList.remove('hidden');
-  const titles = { dashboard: 'Dashboard', users: 'Users', groups: 'Split Groups', broadcast: 'Broadcast', audit: 'Audit Log' };
+  const titles = { dashboard: 'Dashboard', users: 'Users', groups: 'Split Groups', broadcast: 'Broadcast', settings: 'Settings', audit: 'Audit Log' };
   document.getElementById('tab-title').textContent = titles[tab] || tab;
   currentTab = tab;
   if (tab === 'users') loadUsers();
   if (tab === 'groups') loadGroups();
   if (tab === 'audit') loadAudit();
+  if (tab === 'settings') loadSettings();
   if (tab === 'broadcast') loadBroadcastTab();
 }
 
@@ -353,6 +392,9 @@ async function loadStats() {
     document.getElementById('maintenance-toggle').checked = d.maintenance;
     document.getElementById('s-total').textContent = d.totalUsers;
     document.getElementById('s-active').textContent = d.activeUsers;
+    document.getElementById('s-pending').textContent = d.pendingUsers;
+    document.getElementById('pending-count').textContent = d.pendingUsers;
+    document.getElementById('pending-count').hidden = !d.pendingUsers;
     document.getElementById('s-banned').textContent = d.bannedUsers;
     document.getElementById('s-sessions').textContent = d.activeSessions;
     document.getElementById('s-groups').textContent = d.splitGroups;
@@ -390,21 +432,30 @@ function renderUsers(users) {
     <tr>
       <td>${esc(u.email)}</td>
       <td>${esc(u.displayName)}</td>
-      <td><span class="badge badge-${u.role}">${u.primary ? 'primary admin' : u.role}</span></td>
+      <td><span class="badge badge-${u.role}">${u.primary ? 'primary admin' : u.role === 'banned' ? 'blocked' : u.role === 'pending' ? 'waiting' : u.role}</span></td>
       <td style="color:var(--text-muted)">${new Date(u.createdAt*1000).toLocaleDateString()}</td>
       <td class="actions">
+        ${u.role === 'pending' ? `<button class="btn btn-success btn-sm" onclick="approveUser('${u.id}')">Approve</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.email)}')">Reject</button>` : `
         ${u.role === 'banned'
-          ? `<button class="btn btn-success btn-sm" onclick="unbanUser('${u.id}')">Unban</button>`
-          : u.role !== 'admin' ? `<button class="btn btn-warn btn-sm" onclick="banUser('${u.id}','${esc(u.email)}')">Ban</button>` : ''}
+          ? `<button class="btn btn-success btn-sm" onclick="unbanUser('${u.id}')">Unblock</button>`
+          : !u.primary && u.id !== myId ? `<button class="btn btn-warn btn-sm" onclick="banUser('${u.id}','${esc(u.email)}')">Block</button>` : ''}
         ${u.primary || u.id === myId || u.role === 'banned' ? '' : u.role === 'admin'
           ? `<button class="btn btn-warn btn-sm" onclick="setAdmin('${u.id}',false)">Remove admin</button>`
           : `<button class="btn btn-success btn-sm" onclick="setAdmin('${u.id}',true)">Make admin</button>`}
         ${u.primary && u.id !== myId ? '' : `<button class="btn btn-secondary btn-sm" onclick="openReset('${u.id}')">Reset Pwd</button>`}
-        <button class="btn btn-secondary btn-sm" onclick="expireSessions('${u.id}')">Expire</button>
+        <button class="btn btn-secondary btn-sm" onclick="expireSessions('${u.id}')">Log out</button>
         ${u.primary && u.id !== myId ? '' : `<button class="btn btn-secondary btn-sm" onclick="impersonate('${u.id}')">Impersonate</button>`}
-        ${u.role !== 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>` : ''}
+        ${u.role !== 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>` : ''}`}
       </td>
     </tr>`).join('');
+}
+
+async function approveUser(id) {
+  const r = await api('/admin/users/approve', { userId: id });
+  showAlert('alert-users', r.ok ? 'User approved. They can sign in now.' : (r.error || 'Error'), r.ok);
+  loadUsers();
+  loadStats();
 }
 
 async function setAdmin(id, admin) {
@@ -418,15 +469,15 @@ async function setAdmin(id, admin) {
 }
 
 async function banUser(id, email) {
-  if (!confirm(`Ban ${email}? They will be logged out immediately.`)) return;
+  if (!confirm(`Block ${email}? They will be logged out immediately and can't log in until unblocked.${usersCache.find(u => u.id === id)?.role === 'admin' ? ' They also lose admin access.' : ''}`)) return;
   const r = await api('/admin/users/ban', { userId: id });
-  showAlert('alert-users', r.ok ? 'User banned.' : (r.error || 'Error'), r.ok);
+  showAlert('alert-users', r.ok ? 'User blocked.' : (r.error || 'Error'), r.ok);
   loadUsers();
 }
 
 async function unbanUser(id) {
   const r = await api('/admin/users/unban', { userId: id });
-  showAlert('alert-users', r.ok ? 'User unbanned.' : (r.error || 'Error'), r.ok);
+  showAlert('alert-users', r.ok ? 'User unblocked.' : (r.error || 'Error'), r.ok);
   loadUsers();
 }
 
@@ -435,11 +486,12 @@ async function deleteUser(id, email) {
   const r = await api('/admin/users/delete', { userId: id });
   showAlert('alert-users', r.ok ? 'User deleted.' : (r.error || 'Error'), r.ok);
   loadUsers();
+  loadStats();
 }
 
 async function expireSessions(id) {
   const r = await api('/admin/sessions/expire', { userId: id });
-  showAlert('alert-users', r.ok ? 'Sessions expired.' : (r.error || 'Error'), r.ok);
+  showAlert('alert-users', r.ok ? 'User logged out everywhere.' : (r.error || 'Error'), r.ok);
 }
 
 async function impersonate(id) {
@@ -510,7 +562,7 @@ async function loadBroadcastTab() {
   try {
     const r = await fetch('/admin/users', { credentials: 'include' });
     if (!r.ok) throw new Error();
-    pickUsers = (await r.json()).filter(u => u.role !== 'banned');
+    pickUsers = (await r.json()).filter(u => u.role !== 'banned' && u.role !== 'pending');
   } catch { showAlert('alert-broadcast', 'Could not load users.', false); }
   renderPicker();
   loadBroadcasts();
@@ -570,6 +622,41 @@ async function removeBroadcast(id) {
   const r = await api('/admin/broadcast/delete', { id });
   showAlert('alert-broadcast', r.ok ? 'Broadcast removed.' : (r.error || 'Error'), r.ok);
   loadBroadcasts();
+}
+
+// ── SETTINGS ─────────────────────────────────────────────────────────────────
+let savedLoginDays = 0;
+
+async function loadSettings() {
+  try {
+    const r = await fetch('/admin/settings', { credentials: 'include' });
+    if (!r.ok) throw new Error();
+    const s = await r.json();
+    savedLoginDays = s.loginDays;
+    showSwitches(s);
+    document.getElementById('login-days').value = savedLoginDays;
+  } catch { showAlert('alert-settings', 'Could not load settings.', false); }
+}
+
+function showSwitches(s) {
+  document.getElementById('set-signups').checked = s.signupsOpen;
+  document.getElementById('set-approve').checked = s.autoApprove;
+  document.getElementById('set-approve').disabled = !s.signupsOpen;
+}
+
+async function saveSwitch(el, key) {
+  const r = await api('/admin/settings', { [key]: el.checked });
+  if (r.error) el.checked = !el.checked; else showSwitches(r);
+  showAlert('alert-settings', r.error || 'Saved.', !r.error);
+}
+
+async function saveSettings() {
+  const days = Number(document.getElementById('login-days').value);
+  if (!Number.isInteger(days) || days < 1 || days > 365) { showAlert('alert-settings', 'Enter 1 to 365 days.', false); return; }
+  if (days < savedLoginDays && !confirm(`Anyone who logged in more than ${days} day(s) ago will be logged out now, possibly including you. Continue?`)) return;
+  const r = await api('/admin/settings', { loginDays: days });
+  if (r.loginDays) savedLoginDays = r.loginDays;
+  showAlert('alert-settings', r.loginDays ? 'Saved.' : (r.error || 'Error'), !!r.loginDays);
 }
 
 // ── MAINTENANCE ──────────────────────────────────────────────────────────────

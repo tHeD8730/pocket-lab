@@ -592,9 +592,64 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   opacity: 0; font-family: 'Syne', sans-serif; font-weight: 600;
 }
 .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+/* ════════════════════════════════════════
+   DESKTOP — left navigation, wider content
+════════════════════════════════════════ */
+.side-nav { display: none; }
+@media (min-width: 800px) {
+  .side-nav {
+    position: fixed; top: 0; bottom: 0; left: 0; width: 240px; z-index: 50;
+    display: flex; flex-direction: column; gap: 4px; padding: 24px 12px;
+    background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto;
+  }
+  .side-nav .home-wordmark { padding: 0 12px 16px; }
+  .side-nav button, .side-nav a {
+    display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 10px 12px;
+    border: none; border-radius: var(--radius-sm); background: none; color: var(--fg2);
+    font-family: 'Syne', sans-serif; font-weight: 700; font-size: 15px;
+    text-align: left; text-decoration: none; cursor: pointer;
+  }
+  .side-nav button:hover, .side-nav a:hover { background: var(--surface2); color: var(--fg); }
+  .side-nav button.active { background: var(--accent-lo); color: var(--fg); }
+  #side-admin { margin-top: auto; }
+  #app { padding-left: 240px; }
+
+  /* During an online room or a match the game gets the whole window, and a stray click can't leave it. */
+  .side-nav.playing { display: none; }
+  .side-nav.playing ~ #app { padding-left: 0; }
+
+  .screen { max-width: 560px; padding: 32px; }
+  #screen-home { max-width: 1104px; padding: 32px; }
+  #screen-home .home-bar > div:first-child .home-wordmark { font-size: 28px; }
+  .app-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; align-content: start; }
+  .app-card { min-height: 210px; padding: 26px; gap: 14px; }
+  .app-card:hover { border-color: var(--card-accent); }
+  .app-icon { width: 54px; height: 54px; font-size: 27px; }
+  .app-name { font-size: 19px; margin-bottom: 6px; }
+  .app-desc { font-size: 14px; }
+
+  #screen-lobby, #screen-howto { max-width: 864px; }
+  #screen-lobby { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+  #screen-lobby > .game-header, #screen-lobby > #btn-howto-lobby { grid-column: 1 / -1; }
+  #screen-lobby > div[style] { display: none; }
+  .mode-card:hover { border-color: var(--accent); }
+  #screen-game { max-width: 900px; padding: 24px 32px; }
+  .row-container { max-height: 84px; }
+  .game-stick { flex-basis: 14px; max-height: 60px; border-radius: 7px; }
+  .row-sticks-wrap { gap: 10px; }
+}
 </style>
 </head>
 <body>
+<nav class="side-nav" id="side-nav" aria-label="PocketLab">
+  <div class="home-wordmark">Pocket<em>Lab</em></div>
+  <button type="button" id="side-home"><span>🏠</span>Home</button>
+  <a href="/expense.html"><span>💸</span>Spendly</a>
+  <a href="/split.html"><span>🤝</span>SplitEase</a>
+  <button type="button" id="side-game"><span>🪵</span>Stick Off</button>
+  <a href="/admin.html" id="side-admin" hidden><span>⚙️</span>Admin Panel</a>
+</nav>
 <div id="app">
 
 <!-- ══ HOME LAUNCHER ══ -->
@@ -1149,12 +1204,18 @@ let _curScreen = 'home';
 function showScreen(name) {
   SCREENS.forEach(s => { document.getElementById('screen-' + s).hidden = s !== name; });
   if (name !== 'game') document.getElementById('end-confirm').hidden = true;
+  document.getElementById('side-nav').classList.toggle('playing', ['online', 'game', 'winner', 'again'].includes(name));
+  document.getElementById('side-home').classList.toggle('active', name === 'home');
+  document.getElementById('side-game').classList.toggle('active', name !== 'home');
   if (name !== _curScreen) { _prevScreen = _curScreen; _curScreen = name; }
 }
 
 // ════════════════════════════════════════════════
 //  HOME LAUNCHER
 // ════════════════════════════════════════════════
+document.getElementById('side-home').addEventListener('click', () => showScreen('home'));
+document.getElementById('side-game').addEventListener('click', () => showScreen('lobby'));
+
 document.getElementById('launch-stick-off').addEventListener('click', () => {
   haptic('light'); showScreen('lobby');
 });
@@ -1711,6 +1772,7 @@ async function initAuth() {
     document.getElementById('user-menu-name').textContent = currentUser.displayName;
     document.getElementById('user-menu-email').textContent = currentUser.email;
     document.getElementById('admin-link').hidden = currentUser.role !== 'admin';
+    document.getElementById('side-admin').hidden = currentUser.role !== 'admin';
     return true;
   } catch {
     window.location.replace('/login.html');
