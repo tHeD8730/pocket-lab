@@ -26,7 +26,7 @@ html,body{height:100%;background:var(--bg);color:var(--fg);font-family:'Inter',s
   padding-top:max(20px,env(safe-area-inset-top,20px));
   padding-bottom:max(20px,env(safe-area-inset-bottom,20px));
   overflow-y:auto;overflow-x:hidden}
-.screen[hidden]{display:none!important}
+[hidden]{display:none!important}
 
 /* Typography */
 h1{font-family:'Syne',sans-serif;font-weight:800;letter-spacing:-0.025em}
@@ -84,12 +84,10 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 /* ── LANDING (create/join) ── */
 #screen-land{gap:24px;justify-content:flex-end;padding-bottom:max(40px,env(safe-area-inset-bottom,40px))}
 .land-hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
-.land-logo{font-family:'Syne',sans-serif;font-weight:800;font-size:clamp(52px,15vw,80px);letter-spacing:-0.04em;color:var(--fg);line-height:0.9;text-shadow:0 0 60px var(--accent-lo)}
+.land-logo{font-family:'Syne',sans-serif;font-weight:800;font-size:clamp(36px,12vw,64px);letter-spacing:-0.04em;color:var(--fg);line-height:0.9;text-shadow:0 0 60px var(--accent-lo)}
 .land-logo em{font-style:normal;color:var(--accent)}
 .land-tag{font-size:14px;color:var(--fg2);font-style:italic;letter-spacing:0.03em}
 .land-actions{display:flex;flex-direction:column;gap:10px;width:100%}
-.divider-or{display:flex;align-items:center;gap:12px;color:var(--fg3);font-size:12px;font-family:'Syne',sans-serif;font-weight:600;letter-spacing:0.08em}
-.divider-or::before,.divider-or::after{content:'';flex:1;height:1px;background:var(--border)}
 
 /* ── DASHBOARD ── */
 #screen-dash{gap:16px;padding-top:max(24px,env(safe-area-inset-top,24px))}
@@ -106,6 +104,31 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 .group-card-bal.owe{color:var(--rose)}
 .group-card-bal.owed{color:var(--success)}
 .group-card-bal.zero{color:var(--fg3)}
+
+.dash-title{font-family:'Syne',sans-serif;font-weight:700;font-size:13px;color:var(--fg2);display:flex;justify-content:space-between;padding-top:6px}
+.dash-none{font-size:13px;color:var(--fg2);padding:12px 14px;border:1px dashed var(--border);border-radius:var(--radius-sm)}
+.dash-start{display:flex;gap:10px;width:100%;margin-top:8px}
+
+/* ── LEFT NAVIGATION: drawer on phones, always open on wide screens ── */
+.menu-btn{width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--fg);font-size:18px;line-height:1;cursor:pointer;flex-shrink:0}
+.side-nav{position:fixed;top:0;bottom:0;left:0;z-index:300;width:240px;background:var(--surface);border-right:1px solid var(--border);
+  padding:max(24px,env(safe-area-inset-top,24px)) 12px 24px max(12px,env(safe-area-inset-left,12px));display:flex;flex-direction:column;gap:4px;overflow-y:auto;
+  transform:translateX(-100%);visibility:hidden;transition:transform 0.2s,visibility 0.2s}
+.side-nav.open{transform:none;visibility:visible}
+.side-brand{font-family:'Syne',sans-serif;font-weight:800;font-size:22px;padding:0 12px 16px}
+.side-brand em{font-style:normal;color:var(--accent)}
+.side-nav button,.side-nav a{display:flex;align-items:center;gap:12px;min-height:46px;padding:10px 12px;border:none;border-radius:var(--radius-sm);background:none;color:var(--fg2);font-family:'Syne',sans-serif;font-weight:700;font-size:15px;text-align:left;text-decoration:none;cursor:pointer}
+.side-nav button:hover,.side-nav a:hover{background:var(--surface2);color:var(--fg)}
+.side-nav button.active{background:var(--accent-lo);color:var(--fg)}
+.side-nav a{margin-top:auto}
+.side-scrim{position:fixed;inset:0;z-index:299;background:rgba(0,0,0,0.6)}
+@media (prefers-reduced-motion:reduce){.side-nav{transition:none}}
+@media (min-width:800px){
+  #app{padding-left:240px}
+  .tab-bar{left:calc(50% + 120px)}
+  .side-nav{transform:none;visibility:visible}
+  .side-scrim,.menu-btn{display:none}
+}
 
 /* ── HEADER BAR ── */
 .app-header{display:flex;align-items:center;gap:10px;padding-bottom:12px;flex-shrink:0}
@@ -208,6 +231,8 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 /* Code display */
 .code-pill{font-family:'Syne',sans-serif;font-weight:800;font-size:22px;letter-spacing:0.2em;color:var(--accent);background:var(--accent-lo);border:1.5px solid rgba(124,106,247,0.4);border-radius:var(--radius-sm);padding:12px 20px;text-align:center;cursor:pointer;transition:opacity 0.15s}
 .code-pill:active{opacity:0.7}
+.app-header .code-pill{font-size:12px;letter-spacing:0.1em;padding:7px 10px}
+.invite-banner .btn{width:auto}
 
 /* Mode pick cards */
 .mode-pick-btn{flex:1;background:var(--surface);border:1.5px solid var(--border);border-radius:16px;padding:16px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:5px;-webkit-tap-highlight-color:transparent;transition:border-color 0.15s,box-shadow 0.15s}
@@ -263,20 +288,28 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
 </style>
 </head>
 <body>
+<nav class="side-nav" id="side-nav" aria-label="SplitEase">
+  <div class="side-brand">Split<em>Ease</em></div>
+  <button type="button" data-nav="dash"><span>📒</span>My Splits</button>
+  <button type="button" data-nav="create"><span>➕</span>Create new</button>
+  <button type="button" data-nav="join"><span>🔑</span>Join with code</button>
+  <a href="/"><span>🏠</span>PocketLab home</a>
+</nav>
+<div class="side-scrim" id="side-scrim" hidden></div>
 <div id="app">
 
 <!-- ══ DASHBOARD ══ -->
-<div id="screen-dash" class="screen" hidden>
-  <div class="dash-header">
-    <h1>My Splits</h1>
-    <button class="btn btn-sm btn-ghost" onclick="showLand()" style="width:auto">+ New</button>
+<div id="screen-dash" class="screen">
+  <div class="dash-header" style="gap:12px">
+    <button type="button" class="menu-btn" data-menu aria-label="Open menu" aria-expanded="false" aria-controls="side-nav">☰</button>
+    <h1 style="flex:1">My Splits</h1>
   </div>
-  <div id="dash-groups" style="display:flex;flex-direction:column;gap:10px;flex:1;overflow-y:auto;padding-bottom:20px"></div>
-  <button class="btn btn-ghost" onclick="window.location.href='/'">← Back to Home</button>
+  <div id="dash-groups" style="display:flex;flex-direction:column;gap:10px;flex:1;overflow-y:auto;padding-bottom:20px"><div class="empty-state"><p>Loading your splits…</p></div></div>
 </div>
 
 <!-- ══ LANDING ══ -->
-<div id="screen-land" class="screen">
+<div id="screen-land" class="screen" hidden>
+  <button type="button" class="menu-btn" data-menu aria-label="Open menu" aria-expanded="false" aria-controls="side-nav">☰</button>
   <div class="land-hero">
     <div class="land-logo">Split<em>Ease</em></div>
     <p class="land-tag">Split bills. Settle debts. Stay friends.</p>
@@ -326,15 +359,13 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
       <button class="btn btn-ghost" id="btn-back-mode-2" style="margin-top:4px">← Change mode</button>
     </div>
 
-    <div class="divider-or">or join existing</div>
-    <div class="input-group">
+    <div class="input-group" id="pane-join" hidden>
       <label for="land-join-code" class="lbl">Enter invite code</label>
       <input class="text-input" id="land-join-code" type="text" placeholder="6-letter code" maxlength="6"
         autocomplete="off" autocapitalize="characters" style="letter-spacing:0.18em;font-size:20px;font-family:'Syne',sans-serif;font-weight:800">
       <button class="btn btn-secondary" id="btn-join-group">JOIN</button>
     </div>
-    <button class="btn btn-ghost" id="btn-back-to-dash" style="display:none">← My Splits</button>
-    <button class="btn btn-ghost" id="btn-land-home" onclick="window.location.href='/'">← Back to Home</button>
+    <button class="btn btn-ghost" id="btn-back-to-dash">← My Splits</button>
   </div>
 </div>
 
@@ -344,7 +375,7 @@ select.text-input{appearance:none;background-image:url("data:image/svg+xml,%3Csv
   <!-- ── BALANCES TAB ── -->
   <div id="tab-balances" class="tab-pane" style="display:flex;flex-direction:column;flex:1;overflow:hidden;padding:max(16px,env(safe-area-inset-top,16px)) max(20px,env(safe-area-inset-left,20px)) 0 max(20px,env(safe-area-inset-right,20px))">
     <div class="app-header">
-      <button class="back-btn" id="btn-back-to-dash-app" onclick="goToDash()">← Groups</button>
+      <button class="back-btn" id="btn-back-to-dash-app" onclick="showDash()">← Splits</button>
       <span class="conn-dot" id="conn-dot"></span>
       <h1 id="group-name-hdr" style="font-size:16px">Group</h1>
       <div id="invite-code-pill" style="cursor:pointer"></div>
@@ -595,6 +626,7 @@ let memberModalID = null;
 let currency = '₹';
 let accountName = '';
 let serverGroups = [];
+let groupsLoaded = false;
 let gotFirstState = false;
 let wsGroupCode = '';
 const GROUPS_KEY = 'splitease_groups';
@@ -646,6 +678,7 @@ async function fetchGroups() {
       serverGroups = Array.isArray(cached) ? cached : [];
     } catch { serverGroups = []; }
   }
+  groupsLoaded = true;
   return serverGroups;
 }
 
@@ -713,7 +746,7 @@ function closeWS() {
 
 function abortJoin(err) {
   const code = wsGroupCode;
-  showLand();
+  showLand('join');
   document.getElementById('land-join-code').value = code;
   toast('⚠ ' + (err || 'Could not join'));
 }
@@ -811,16 +844,21 @@ function showApp() {
   document.getElementById('screen-land').hidden = true;
   document.getElementById('screen-dash').hidden = true;
   document.getElementById('screen-app').hidden = false;
+  setNav('');
 }
 
-function showLand() {
+// mode: 'create' or 'join'
+function showLand(mode) {
   closeWS();
   G = null;
+  setNav(mode);
+  document.getElementById('pane-join').hidden = mode !== 'join';
+  document.getElementById('pane-mode-pick').hidden = mode === 'join';
+  document.getElementById('pane-create-group').hidden = true;
+  document.getElementById('pane-create-1on1').hidden = true;
+  document.querySelectorAll('.mode-pick-btn').forEach(b => b.classList.remove('active'));
   const nameInput = document.getElementById('land-name');
   if (!nameInput.value && accountName) nameInput.value = accountName.slice(0, 20);
-  const hasGroups = serverGroups.length > 0;
-  document.getElementById('btn-back-to-dash').style.display = hasGroups ? 'flex' : 'none';
-  document.getElementById('btn-land-home').style.display = hasGroups ? 'none' : 'flex';
   document.getElementById('screen-dash').hidden = true;
   document.getElementById('screen-app').hidden = true;
   document.getElementById('screen-land').hidden = false;
@@ -829,6 +867,7 @@ function showLand() {
 function showDash() {
   closeWS();
   G = null;
+  setNav('dash');
   document.getElementById('screen-land').hidden = true;
   document.getElementById('screen-app').hidden = true;
   document.getElementById('screen-dash').hidden = false;
@@ -836,42 +875,75 @@ function showDash() {
   fetchGroups().then(renderDash).catch(() => {});
 }
 
-async function goToDash() {
-  closeWS();
-  G = null;
-  try { await fetchGroups(); } catch { return; }
-  if (serverGroups.length > 0) showDash();
-  else showLand();
+// ════════════════════════════════════════
+//  LEFT NAVIGATION
+// ════════════════════════════════════════
+const sideNav = document.getElementById('side-nav');
+
+function setMenu(open) {
+  sideNav.classList.toggle('open', open);
+  document.getElementById('side-scrim').hidden = !open;
+  document.querySelectorAll('[data-menu]').forEach(b => b.setAttribute('aria-expanded', String(open)));
 }
+
+function setNav(name) {
+  setMenu(false);
+  sideNav.querySelectorAll('[data-nav]').forEach(b => b.classList.toggle('active', b.dataset.nav === name));
+}
+
+function navigate(name) {
+  if (name === 'dash') showDash(); else showLand(name);
+}
+
+document.querySelectorAll('[data-menu]').forEach(b => b.addEventListener('click', () => {
+  setMenu(true);
+  sideNav.querySelector('[data-nav]').focus();
+}));
+document.getElementById('side-scrim').addEventListener('click', () => setMenu(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-nav]');
+  if (b) navigate(b.dataset.nav);
+});
 
 // ════════════════════════════════════════
 //  DASHBOARD RENDER
 // ════════════════════════════════════════
 function renderDash() {
+  if (!groupsLoaded) return;
   const el = document.getElementById('dash-groups');
   if (serverGroups.length === 0) {
-    el.innerHTML = `<div class="empty-state"><div class="icon">🤝</div><p>No splits yet. Create or join one to get started.</p></div>`;
+    el.innerHTML = `<div class="empty-state"><div class="icon">🤝</div><p>No splits yet. Create or join one to get started.</p>
+      <div class="dash-start">
+        <button class="btn btn-primary" data-nav="create">Create</button>
+        <button class="btn btn-secondary" data-nav="join">Join</button>
+      </div></div>`;
     return;
   }
-  el.innerHTML = serverGroups.map(g => {
-    const bal = Number(g.balance) || 0;
-    const balClass = bal > 0.01 ? 'owed' : bal < -0.01 ? 'owe' : 'zero';
-    const balLabel = bal > 0.01 ? `+${fmt(bal)}` : bal < -0.01 ? fmt(bal) : 'settled';
-    const count = g.memberCount ? `${g.memberCount} member${g.memberCount === 1 ? '' : 's'}` : '';
-    const meta = [g.type === '1on1' ? '1-on-1' : 'Group', count, `Code: ${g.code}`, g.updatedAt ? timeAgo(g.updatedAt) : '']
-      .filter(Boolean).join(' · ');
-    return `<div class="group-card" data-open="${esc(g.code)}">
-      <div class="group-card-icon" style="background:${avatarColor(String(g.code))}">${esc(initial(g.name))}</div>
-      <div class="group-card-body">
-        <div class="group-card-name">${esc(g.name)}</div>
-        <div class="group-card-meta">${esc(meta)}</div>
-      </div>
-      <div>
-        <div class="group-card-bal ${balClass}">${esc(balLabel)}</div>
-        <button class="btn btn-ghost btn-sm" style="color:var(--fg3);font-size:11px;min-height:28px;padding:4px 8px;width:auto;margin-top:4px" data-leave="${esc(g.code)}">Leave</button>
-      </div>
-    </div>`;
-  }).join('');
+  const section = (title, list, none) => `<div class="dash-title"><span>${title}</span><span>${list.length}</span></div>`
+    + (list.length ? list.map(groupCard).join('') : `<div class="dash-none">${none}</div>`);
+  el.innerHTML = section('Groups', serverGroups.filter(g => g.type !== '1on1'), 'No groups yet.')
+    + section('1-on-1', serverGroups.filter(g => g.type === '1on1'), 'No 1-on-1 splits yet.');
+}
+
+function groupCard(g) {
+  const bal = Number(g.balance) || 0;
+  const balClass = bal > 0.01 ? 'owed' : bal < -0.01 ? 'owe' : 'zero';
+  const balLabel = bal > 0.01 ? `+${fmt(bal)}` : bal < -0.01 ? fmt(bal) : 'settled';
+  const count = g.memberCount ? `${g.memberCount} member${g.memberCount === 1 ? '' : 's'}` : '';
+  const meta = [count, `Code: ${g.code}`, g.updatedAt ? timeAgo(g.updatedAt) : '']
+    .filter(Boolean).join(' · ');
+  return `<div class="group-card" data-open="${esc(g.code)}">
+    <div class="group-card-icon" style="background:${avatarColor(String(g.code))}">${esc(initial(g.name))}</div>
+    <div class="group-card-body">
+      <div class="group-card-name">${esc(g.name)}</div>
+      <div class="group-card-meta">${esc(meta)}</div>
+    </div>
+    <div>
+      <div class="group-card-bal ${balClass}">${esc(balLabel)}</div>
+      <button class="btn btn-ghost btn-sm" style="color:var(--fg3);font-size:11px;min-height:28px;padding:4px 8px;width:auto;margin-top:4px" data-leave="${esc(g.code)}">Leave</button>
+    </div>
+  </div>`;
 }
 
 document.getElementById('dash-groups').addEventListener('click', e => {
@@ -894,7 +966,7 @@ async function leaveGroup(code) {
     serverGroups = serverGroups.filter(g => g.code !== code);
     try { localStorage.setItem(GROUPS_KEY, JSON.stringify(serverGroups)); } catch {}
     toast('Left group');
-    if (serverGroups.length) renderDash(); else showLand();
+    renderDash();
   } catch (e) {
     if (e.message !== 'unauthorized') toast('Could not leave group');
   }
@@ -1871,13 +1943,17 @@ async function boot() {
       openGroup(urlCode);
       return;
     }
-    showLand();
+    showLand('join');
     document.getElementById('land-join-code').value = urlCode;
     return;
   }
-
-  if (serverGroups.length > 0) showDash();
-  else showLand();
+  if (params.has('new')) {
+    history.replaceState(null, '', location.pathname);
+    showLand('create');
+    return;
+  }
+  setNav('dash');
+  renderDash();
 }
 boot();
 </script>

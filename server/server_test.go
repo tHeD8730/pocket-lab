@@ -322,3 +322,150 @@ func TestLoginWrongPassword(t *testing.T) {
 		t.Fatalf("case-insensitive login: %d", code)
 	}
 }
+
+func getJSON(t *testing.T, c *http.Client, url string, out any) int {
+	t.Helper()
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	json.NewDecoder(resp.Body).Decode(out)
+	return resp.StatusCode
+}
+
+func TestAdminRolesAndBroadcasts(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "Boss@example.com")
+	srv := setupServer(t)
+	boss := newUser(t, srv, "boss@example.com", "Boss")
+	asha := newUser(t, srv, "asha@example.com", "Asha")
+	ben := newUser(t, srv, "ben@example.com", "Ben")
+	store.promoteAdmin(context.Background(), store.primaryAdmin)
+	id := func(email string) (id string) {
+		store.db.QueryRow(`SELECT id FROM users WHERE email = ?`, email).Scan(&id)
+		return
+	}
+	bossID, ashaID, benID := id("boss@example.com"), id("asha@example.com"), id("ben@example.com")
+	store.forgetCachedSessions(bossID)
+	role := func(c *http.Client, userID string, admin bool) int {
+		return postJSON(t, c, srv.URL+"/admin/users/role", map[string]any{"userId": userID, "admin": admin}, nil)
+	}
+	if c := role(asha, ashaID, true); c != 403 {
+		t.Fatalf("user promoted themselves: %d", c)
+	}
+	if c := role(boss, ashaID, true); c != 200 {
+		t.Fatalf("promote: %d", c)
+	}
+	// The existing session picks up the new role, but the primary admin stays protected.
+	if c := role(asha, bossID, false); c != 403 {
+		t.Fatalf("primary admin demoted: %d", c)
+	}
+	for _, path := range []string{"/admin/users/reset-password", "/admin/impersonate"} {
+		if c := postJSON(t, asha, srv.URL+path, map[string]string{"userId": bossID, "newPassword": "hijacked123"}, nil); c != 403 {
+			t.Fatalf("%s on primary admin: %d", path, c)
+		}
+	}
+	if c := role(boss, bossID, false); c != 400 {
+		t.Fatalf("self demotion: %d", c)
+	}
+
+	send := func(v map[string]any) int { return postJSON(t, asha, srv.URL+"/admin/broadcast", v, nil) }
+	if c := send(map[string]any{"message": "x", "audience": "selected"}); c != 400 {
+		t.Fatalf("empty selection accepted: %d", c)
+	}
+	send(map[string]any{"message": "hello all", "audience": "all"})
+	send(map[string]any{"message": "only ben", "audience": "selected", "userIds": []string{benID}})
+	var forBen, forBoss []string
+	getJSON(t, ben, srv.URL+"/api/broadcasts", &forBen)
+	getJSON(t, boss, srv.URL+"/api/broadcasts", &forBoss)
+	if len(forBen) != 2 || len(forBoss) != 1 || forBoss[0] != "hello all" {
+		t.Fatalf("broadcasts: ben %v boss %v", forBen, forBoss)
+	}
+
+	if c := role(boss, ashaID, false); c != 200 {
+		t.Fatalf("demote: %d", c)
+	}
+	if c := send(map[string]any{"message": "x", "audience": "all"}); c != 403 {
+		t.Fatalf("demoted admin still has access: %d", c)
+	}
+}
+
+func TestSpendlySplitLink(t *testing.T) {
+	srv := setupServer(t)
+	asha := newUser(t, srv, "asha@example.com", "Asha")
+	ben := newUser(t, srv, "ben@example.com", "Ben")
+	eve := newUser(t, srv, "eve@example.com", "Eve")
+	var created struct{ Code, MemberId string }
+	postJSON(t, asha, srv.URL+"/split/create", map[string]string{"groupName": "Goa"}, &created)
+	bConn := dialSplit(t, srv, ben)
+	benID := sendRecv(t, bConn, map[string]string{"type": "join", "groupCode": created.Code, "memberName": "Ben"}).MemberID
+
+	add := func(c *http.Client, txn string, amount float64) int {
+		return postJSON(t, c, srv.URL+"/api/split/expense", map[string]any{"code": created.Code, "txnId": txn, "expense": map[string]any{
+			"description": txn, "amount": amount, "splitType": "equal",
+			"shares": []map[string]any{{"memberId": created.MemberId, "amount": amount / 2}, {"memberId": benID, "amount": amount / 2}},
+		}}, nil)
+	}
+	links := func() map[string]splitLink {
+		var l []splitLink
+		getJSON(t, asha, srv.URL+"/api/split/links", &l)
+		m := map[string]splitLink{}
+		for _, x := range l {
+			m[x.TxnID] = x
+		}
+		return m
+	}
+	if c := add(eve, "t0", 100); c != 404 {
+		t.Fatalf("non-member added an expense: %d", c)
+	}
+	add(asha, "t1", 100)
+	add(asha, "t1", 100) // a retry must not duplicate
+	add(asha, "t2", 60)
+	if l := links(); len(l) != 2 || l["t1"].Due != 50 || l["t2"].Due != 30 {
+		t.Fatalf("links: %+v", l)
+	}
+
+	// Marked received in Spendly: settles that expense, and SplitEase's balance follows.
+	settle := map[string]string{"code": created.Code, "expenseId": links()["t2"].ExpenseID}
+	postJSON(t, asha, srv.URL+"/api/split/expense/settle", settle, nil)
+	postJSON(t, asha, srv.URL+"/api/split/expense/settle", settle, nil)
+	if l := links(); l["t1"].Due != 50 || l["t2"].Due != 0 || l["t2"].Received != 30 {
+		t.Fatalf("after Spendly settle: %+v", l)
+	}
+	var groups []splitGroupSummary
+	getJSON(t, ben, srv.URL+"/api/split/groups", &groups)
+	if groups[0].Balance != -50 {
+		t.Fatalf("ben balance: %+v", groups)
+	}
+
+	// Settled in SplitEase: resolves the Spendly side.
+	c2 := dialSplit(t, srv, ben)
+	sendRecv(t, c2, map[string]string{"type": "join", "groupCode": created.Code})
+	sendRecv(t, c2, map[string]any{"type": "settle", "settlement": map[string]any{"fromId": benID, "toId": created.MemberId, "amount": 50}})
+	if l := links(); l["t1"].Due != 0 || l["t1"].Received != 50 {
+		t.Fatalf("after SplitEase settle: %+v", l)
+	}
+}
+
+func TestReceivablesFollowGroupBalance(t *testing.T) {
+	exp := func(id, payer, debtor string, amt float64) SplitExpense {
+		return SplitExpense{ID: id, PaidBy: payer, Amount: amt, Shares: []SplitShare{{debtor, amt}}}
+	}
+	// A owes B, B owes C: simplified, A pays C directly and everyone is settled.
+	g := SplitGroup{Expenses: []SplitExpense{exp("e1", "B", "A", 10), exp("e2", "C", "B", 10)}}
+	if d := g.receivables("C")["e2"].due(); d != 1000 {
+		t.Fatalf("C is owed %d", d)
+	}
+	g.Settlements = []Settlement{{FromID: "A", ToID: "C", Amount: 10}}
+	if r := g.receivables("C")["e2"]; r.due() != 0 || r.received != 1000 {
+		t.Fatalf("simplified settlement did not clear the expense: %+v", r)
+	}
+	if d := g.receivables("B")["e1"].due(); d != 0 {
+		t.Fatalf("B is still owed %d", d)
+	}
+	// Debts that cancel out are cleared without counting as money received.
+	g = SplitGroup{Expenses: []SplitExpense{exp("e1", "A", "B", 40), exp("e2", "B", "A", 100)}}
+	if r := g.receivables("A")["e1"]; r.due() != 0 || r.received != 0 {
+		t.Fatalf("offset debt: %+v", r)
+	}
+}

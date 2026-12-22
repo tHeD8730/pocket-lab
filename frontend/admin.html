@@ -58,7 +58,7 @@
   .stat-card .value.yellow { color: var(--warn); }
 
   /* TABLE */
-  .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
   thead th { background: rgba(0,0,0,0.3); padding: 12px 16px; text-align: left; font-weight: 600; color: var(--text-muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; }
   tbody tr { border-top: 1px solid var(--border); transition: background 0.1s; }
@@ -115,6 +115,17 @@
   /* BROADCAST BOX */
   .broadcast-active { background: rgba(255,152,0,0.1); border: 1px solid var(--warn); border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; font-size: 0.875rem; }
 
+  .broadcast-active .row { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+  .broadcast-active .row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .broadcast-active small { display: block; color: var(--text-muted); }
+  .radio-row { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  .form-group .radio-row label, .form-group .pick-list label { display: flex; align-items: center; gap: 8px; color: var(--text); margin: 0; cursor: pointer; font-size: 0.875rem; }
+  .pick-list { max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; margin-top: 8px; }
+  .form-group .pick-list label { padding: 9px 12px; border-top: 1px solid var(--border); }
+  .form-group .pick-list label:first-child { border-top: none; }
+  .pick-list label > div { min-width: 0; overflow-wrap: anywhere; }
+  .pick-list small { display: block; color: var(--text-muted); }
+
   /* EXPAND ROW */
   .json-expand { background: rgba(0,0,0,0.4); font-family: monospace; font-size: 0.78rem; padding: 14px; border-radius: 6px; overflow-x: auto; white-space: pre; color: #a5d6a7; margin-top: 8px; }
 
@@ -137,9 +148,12 @@
   .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
 
   @media (max-width: 600px) {
-    #sidebar { width: 54px; }
-    #sidebar h1, #sidebar .subtitle, #sidebar nav a span, #sidebar .user-info { display: none; }
-    #sidebar nav a { justify-content: center; padding: 12px; }
+    #sidebar { width: 72px; }
+    #sidebar h1, #sidebar .subtitle, #sidebar .user-info { display: none; }
+    #sidebar nav a { flex-direction: column; gap: 4px; padding: 12px 4px; font-size: 0.66rem; text-align: center; line-height: 1.2; }
+    #sidebar nav a .icon { font-size: 1.3rem; width: auto; }
+    #main { min-width: 0; }
+    #topbar { padding: 12px 16px; flex-wrap: wrap; gap: 8px; }
     #content { padding: 16px; }
   }
 </style>
@@ -222,20 +236,32 @@
     <div id="tab-broadcast" class="hidden">
       <div id="alert-broadcast"></div>
       <div id="broadcast-active-wrap" class="hidden broadcast-active">
-        <strong>Active broadcast:</strong> <span id="broadcast-current"></span>
+        <strong>Active broadcasts</strong>
+        <div id="broadcast-list"></div>
       </div>
       <div class="section-title">Send Broadcast</div>
       <div style="max-width:520px;background:var(--card-bg);border:1px solid var(--border);border-radius:10px;padding:24px">
         <div class="form-group">
           <label>Message</label>
-          <textarea id="broadcast-msg" placeholder="Enter message to show to all users…"></textarea>
+          <textarea id="broadcast-msg" placeholder="Enter message to show on the home screen…" maxlength="500"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Send to</label>
+          <div class="radio-row">
+            <label><input type="radio" name="audience" value="all" checked onchange="updateAudience()"> All users</label>
+            <label><input type="radio" name="audience" value="selected" onchange="updateAudience()"> Selected users</label>
+          </div>
+        </div>
+        <div class="form-group hidden" id="pick-wrap">
+          <label for="pick-search">Choose users (<span id="pick-count">0</span> selected)</label>
+          <input type="text" id="pick-search" placeholder="Filter by email or name…" oninput="renderPicker()">
+          <div class="pick-list" id="pick-list"></div>
         </div>
         <div class="form-group">
           <label>Expires in (minutes)</label>
           <input type="number" id="broadcast-expiry" value="60" min="1" max="10080" style="width:120px">
         </div>
         <button class="btn btn-primary" onclick="sendBroadcast()">Send Broadcast</button>
-        <button class="btn btn-secondary" onclick="clearBroadcast()" style="margin-left:8px">Clear</button>
       </div>
     </div>
 
@@ -258,8 +284,11 @@
     <h3>Reset Password</h3>
     <div class="form-group">
       <label>New Password</label>
-      <input type="password" id="reset-pwd" placeholder="Min 8 characters">
+      <input type="text" id="reset-pwd" placeholder="8 to 72 characters" autocomplete="off" autocapitalize="none" spellcheck="false">
     </div>
+    <button class="btn btn-secondary btn-sm" onclick="generatePassword()">Generate</button>
+    <button class="btn btn-secondary btn-sm" onclick="copyPassword()">Copy</button>
+    <p style="margin-top:14px;font-size:0.8rem;color:var(--text-muted)">Copy it before you reset. It can't be viewed again afterwards, and the user is signed out everywhere.</p>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="closeModal('modal-reset')">Cancel</button>
       <button class="btn btn-primary" onclick="confirmReset()">Reset</button>
@@ -273,6 +302,9 @@ let statsInterval = null;
 let searchTimeout = null;
 let resetTargetId = null;
 let usersCache = [];
+let myId = '';
+let pickUsers = [];
+const picked = new Set();
 
 // ── AUTH GUARD ───────────────────────────────────────────────────────────────
 async function init() {
@@ -280,11 +312,11 @@ async function init() {
   if (!res.ok) { window.location.href = '/'; return; }
   const me = await res.json();
   if (me.role !== 'admin') { window.location.href = '/'; return; }
+  myId = me.id;
   document.getElementById('admin-name').textContent = me.displayName;
   document.getElementById('admin-email').textContent = me.email;
   setupNav();
   loadStats();
-  checkBroadcast();
   statsInterval = setInterval(loadStats, 30000);
   document.getElementById('maintenance-toggle').addEventListener('change', toggleMaintenance);
 }
@@ -309,7 +341,7 @@ function switchTab(tab) {
   if (tab === 'users') loadUsers();
   if (tab === 'groups') loadGroups();
   if (tab === 'audit') loadAudit();
-  if (tab === 'broadcast') checkBroadcast();
+  if (tab === 'broadcast') loadBroadcastTab();
 }
 
 // ── STATS ────────────────────────────────────────────────────────────────────
@@ -358,18 +390,31 @@ function renderUsers(users) {
     <tr>
       <td>${esc(u.email)}</td>
       <td>${esc(u.displayName)}</td>
-      <td><span class="badge badge-${u.role}">${u.role}</span></td>
+      <td><span class="badge badge-${u.role}">${u.primary ? 'primary admin' : u.role}</span></td>
       <td style="color:var(--text-muted)">${new Date(u.createdAt*1000).toLocaleDateString()}</td>
       <td class="actions">
         ${u.role === 'banned'
           ? `<button class="btn btn-success btn-sm" onclick="unbanUser('${u.id}')">Unban</button>`
           : u.role !== 'admin' ? `<button class="btn btn-warn btn-sm" onclick="banUser('${u.id}','${esc(u.email)}')">Ban</button>` : ''}
-        <button class="btn btn-secondary btn-sm" onclick="openReset('${u.id}')">Reset Pwd</button>
+        ${u.primary || u.id === myId || u.role === 'banned' ? '' : u.role === 'admin'
+          ? `<button class="btn btn-warn btn-sm" onclick="setAdmin('${u.id}',false)">Remove admin</button>`
+          : `<button class="btn btn-success btn-sm" onclick="setAdmin('${u.id}',true)">Make admin</button>`}
+        ${u.primary && u.id !== myId ? '' : `<button class="btn btn-secondary btn-sm" onclick="openReset('${u.id}')">Reset Pwd</button>`}
         <button class="btn btn-secondary btn-sm" onclick="expireSessions('${u.id}')">Expire</button>
-        <button class="btn btn-secondary btn-sm" onclick="impersonate('${u.id}')">Impersonate</button>
+        ${u.primary && u.id !== myId ? '' : `<button class="btn btn-secondary btn-sm" onclick="impersonate('${u.id}')">Impersonate</button>`}
         ${u.role !== 'admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${u.id}','${esc(u.email)}')">Delete</button>` : ''}
       </td>
     </tr>`).join('');
+}
+
+async function setAdmin(id, admin) {
+  const email = usersCache.find(u => u.id === id)?.email || 'this user';
+  if (!confirm(admin
+    ? `Make ${email} an admin? They will have full access to this panel.`
+    : `Remove admin access from ${email}?`)) return;
+  const r = await api('/admin/users/role', { userId: id, admin });
+  showAlert('alert-users', r.ok ? (admin ? 'User is now an admin.' : 'Admin access removed.') : (r.error || 'Error'), r.ok);
+  loadUsers();
 }
 
 async function banUser(id, email) {
@@ -410,6 +455,20 @@ function openReset(id) {
   document.getElementById('modal-reset').classList.remove('hidden');
 }
 
+function generatePassword() {
+  // No look-alike characters, since these get read out and retyped. 32 characters keeps the choice unbiased.
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789-';
+  document.getElementById('reset-pwd').value =
+    Array.from(crypto.getRandomValues(new Uint8Array(14)), b => chars[b % chars.length]).join('');
+}
+
+async function copyPassword() {
+  const el = document.getElementById('reset-pwd');
+  if (!el.value) return;
+  try { await navigator.clipboard.writeText(el.value); showAlert('alert-users', 'Password copied.', true); }
+  catch { el.select(); }
+}
+
 async function confirmReset() {
   const pwd = document.getElementById('reset-pwd').value;
   if (pwd.length < 8) { alert('Password must be at least 8 characters.'); return; }
@@ -447,31 +506,70 @@ async function viewGroup(code, btn) {
 }
 
 // ── BROADCAST ────────────────────────────────────────────────────────────────
-async function checkBroadcast() {
-  const r = await fetch('/health');
-  const d = await r.json();
-  const wrap = document.getElementById('broadcast-active-wrap');
-  if (d.broadcast) {
-    document.getElementById('broadcast-current').textContent = d.broadcast;
-    wrap.classList.remove('hidden');
-  } else {
-    wrap.classList.add('hidden');
-  }
+async function loadBroadcastTab() {
+  try {
+    const r = await fetch('/admin/users', { credentials: 'include' });
+    if (!r.ok) throw new Error();
+    pickUsers = (await r.json()).filter(u => u.role !== 'banned');
+  } catch { showAlert('alert-broadcast', 'Could not load users.', false); }
+  renderPicker();
+  loadBroadcasts();
+}
+
+function updateAudience() {
+  const selected = document.querySelector('input[name=audience]:checked').value === 'selected';
+  document.getElementById('pick-wrap').classList.toggle('hidden', !selected);
+}
+
+function renderPicker() {
+  const q = document.getElementById('pick-search').value.trim().toLowerCase();
+  const list = pickUsers.filter(u => (u.email + ' ' + u.displayName).toLowerCase().includes(q));
+  document.getElementById('pick-list').innerHTML = list.map(u => `
+    <label><input type="checkbox" value="${esc(u.id)}" ${picked.has(u.id) ? 'checked' : ''}>
+      <div>${esc(u.displayName)}<small>${esc(u.email)}</small></div></label>`).join('')
+    || '<div style="padding:12px;color:var(--text-muted);font-size:0.875rem">No users found</div>';
+  document.getElementById('pick-count').textContent = picked.size;
+}
+
+document.getElementById('pick-list').addEventListener('change', e => {
+  if (e.target.checked) picked.add(e.target.value); else picked.delete(e.target.value);
+  document.getElementById('pick-count').textContent = picked.size;
+});
+
+async function loadBroadcasts() {
+  const r = await fetch('/admin/broadcasts', { credentials: 'include' });
+  if (!r.ok) { showAlert('alert-broadcast', 'Could not load active broadcasts.', false); return; }
+  const list = await r.json();
+  document.getElementById('broadcast-active-wrap').classList.toggle('hidden', !list.length);
+  const name = id => pickUsers.find(u => u.id === id)?.displayName || 'Unknown user';
+  document.getElementById('broadcast-list').innerHTML = list.map(b => `
+    <div class="row">
+      <div>${esc(b.message)}<small>To ${esc(b.userIds?.length ? b.userIds.map(name).join(', ') : 'all users')} · until ${new Date(b.expiresAt*1000).toLocaleString()}</small></div>
+      <button class="btn btn-secondary btn-sm" onclick="removeBroadcast('${b.id}')">Remove</button>
+    </div>`).join('');
 }
 
 async function sendBroadcast() {
   const msg = document.getElementById('broadcast-msg').value.trim();
   const exp = parseInt(document.getElementById('broadcast-expiry').value) || 60;
+  const audience = document.querySelector('input[name=audience]:checked').value;
   if (!msg) { showAlert('alert-broadcast', 'Message is required.', false); return; }
-  const r = await api('/admin/broadcast', { message: msg, expiryMinutes: exp });
+  if (audience === 'selected' && !picked.size) { showAlert('alert-broadcast', 'Select at least one user.', false); return; }
+  const r = await api('/admin/broadcast', {
+    message: msg, expiryMinutes: exp, audience, userIds: audience === 'selected' ? [...picked] : []
+  });
   showAlert('alert-broadcast', r.ok ? 'Broadcast sent.' : (r.error || 'Error'), r.ok);
-  checkBroadcast();
+  if (!r.ok) return;
+  document.getElementById('broadcast-msg').value = '';
+  picked.clear();
+  renderPicker();
+  loadBroadcasts();
 }
 
-async function clearBroadcast() {
-  await api('/admin/broadcast', { message: '', expiryMinutes: 1 });
-  showAlert('alert-broadcast', 'Broadcast cleared.', true);
-  checkBroadcast();
+async function removeBroadcast(id) {
+  const r = await api('/admin/broadcast/delete', { id });
+  showAlert('alert-broadcast', r.ok ? 'Broadcast removed.' : (r.error || 'Error'), r.ok);
+  loadBroadcasts();
 }
 
 // ── MAINTENANCE ──────────────────────────────────────────────────────────────

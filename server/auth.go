@@ -63,6 +63,8 @@ type AuthStore struct {
 	mu        sync.RWMutex
 	sessions  map[string]cachedSession
 	dummyHash []byte
+	// primaryAdmin is the ADMIN_EMAIL account: always an admin, and off limits to other admins.
+	primaryAdmin string
 }
 
 var store *AuthStore
@@ -108,7 +110,8 @@ func newAuthStore(dataDir string) (*AuthStore, error) {
 	if adminEmail == "" {
 		adminEmail = "admin@pocketlab.com"
 	}
-	if err := s.promoteAdmin(ctx, adminEmail); err != nil {
+	s.primaryAdmin = strings.ToLower(strings.TrimSpace(adminEmail))
+	if err := s.promoteAdmin(ctx, s.primaryAdmin); err != nil {
 		log.Printf("promote admin: %v", err)
 	}
 	s.purgeExpiredSessions()
@@ -165,6 +168,14 @@ func (s *AuthStore) migrate(ctx context.Context) error {
 			detail     TEXT,
 			created_at INTEGER NOT NULL
 		)`,
+		// user_ids is a JSON array of recipients, or '' when the message is for everyone.
+		`CREATE TABLE IF NOT EXISTS broadcasts (
+			id         TEXT PRIMARY KEY,
+			message    TEXT NOT NULL,
+			user_ids   TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL,
+			expires_at INTEGER NOT NULL
+		)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
@@ -199,6 +210,11 @@ func (s *AuthStore) deleteSessionsForUser(ctx context.Context, userID string) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
 		log.Printf("delete sessions for user: %v", err)
 	}
+	s.forgetCachedSessions(userID)
+}
+
+// forgetCachedSessions makes the user's next request reload their account (e.g. a new role) from the DB.
+func (s *AuthStore) forgetCachedSessions(userID string) {
 	s.mu.Lock()
 	for tok, cs := range s.sessions {
 		if cs.user.ID == userID {

@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -55,6 +59,7 @@ type adminUserRow struct {
 	DisplayName string `json:"displayName"`
 	Role        string `json:"role"`
 	CreatedAt   int64  `json:"createdAt"`
+	Primary     bool   `json:"primary"`
 }
 
 func handleAdminUsers(w http.ResponseWriter, r *http.Request, _ *User) {
@@ -89,6 +94,7 @@ func handleAdminUsers(w http.ResponseWriter, r *http.Request, _ *User) {
 	for dbRows.Next() {
 		var u adminUserRow
 		if err := dbRows.Scan(&u.ID, &u.Email, &u.DisplayName, &u.Role, &u.CreatedAt); err == nil {
+			u.Primary = u.Email == store.primaryAdmin
 			out = append(out, u)
 		}
 	}
@@ -140,6 +146,60 @@ func handleAdminDeleteUser(w http.ResponseWriter, r *http.Request, actor *User) 
 		}
 	}
 	store.auditLog(ctx, actor.ID, "delete_user", req.UserID, "")
+	jsonOK(w, map[string]bool{"ok": true})
+}
+
+// guardPrimaryAdmin stops other admins from taking over the primary admin account.
+// It writes the error response and returns false when the action is not allowed.
+func guardPrimaryAdmin(w http.ResponseWriter, r *http.Request, actor *User, targetID string) bool {
+	var email string
+	if err := store.db.QueryRowContext(r.Context(), `SELECT email FROM users WHERE id = ?`, targetID).Scan(&email); err != nil {
+		jsonErr(w, "user not found", http.StatusNotFound)
+		return false
+	}
+	if email == store.primaryAdmin && actor.ID != targetID {
+		jsonErr(w, "the primary admin account is protected", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func handleAdminSetRole(w http.ResponseWriter, r *http.Request, actor *User) {
+	if r.Method != http.MethodPost {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		UserID string `json:"userId"`
+		Admin  bool   `json:"admin"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.UserID == actor.ID {
+		jsonErr(w, "cannot change your own role", http.StatusBadRequest)
+		return
+	}
+	if !guardPrimaryAdmin(w, r, actor, req.UserID) {
+		return
+	}
+	from, to, action := "admin", "user", "remove_admin"
+	if req.Admin {
+		from, to, action = "user", "admin", "make_admin"
+	}
+	ctx := r.Context()
+	res, err := store.db.ExecContext(ctx, `UPDATE users SET role = ? WHERE id = ? AND role = ?`, to, req.UserID, from)
+	if err != nil {
+		log.Printf("admin set role: %v", err)
+		jsonErr(w, "could not change role", http.StatusInternalServerError)
+		return
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		jsonErr(w, "user is not currently a"+map[bool]string{true: " regular user", false: "n admin"}[req.Admin], http.StatusConflict)
+		return
+	}
+	store.forgetCachedSessions(req.UserID)
+	store.auditLog(ctx, actor.ID, action, req.UserID, "")
 	jsonOK(w, map[string]bool{"ok": true})
 }
 
@@ -221,6 +281,9 @@ func handleAdminResetPassword(w http.ResponseWriter, r *http.Request, actor *Use
 	}
 	if req.UserID == "" || len(req.NewPassword) < minPasswordLen || len(req.NewPassword) > maxPasswordLen {
 		jsonErr(w, fmt.Sprintf("userId and newPassword (%d-%d characters) required", minPasswordLen, maxPasswordLen), http.StatusBadRequest)
+		return
+	}
+	if !guardPrimaryAdmin(w, r, actor, req.UserID) {
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcryptCost)
@@ -326,27 +389,149 @@ func handleAdminGroup(w http.ResponseWriter, r *http.Request, _ *User) {
 //  BROADCAST
 // ═══════════════════════════════════════
 
+const maxBroadcast = 500
+
+type broadcast struct {
+	ID        string   `json:"id"`
+	Message   string   `json:"message"`
+	UserIDs   []string `json:"userIds"` // empty = everyone
+	CreatedAt int64    `json:"createdAt"`
+	ExpiresAt int64    `json:"expiresAt"`
+}
+
+func activeBroadcasts(ctx context.Context) ([]broadcast, error) {
+	rows, err := store.db.QueryContext(ctx,
+		`SELECT id, message, user_ids, created_at, expires_at FROM broadcasts WHERE expires_at > ? ORDER BY created_at DESC`,
+		time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []broadcast{}
+	for rows.Next() {
+		var b broadcast
+		var ids string
+		if err := rows.Scan(&b.ID, &b.Message, &ids, &b.CreatedAt, &b.ExpiresAt); err != nil {
+			return nil, err
+		}
+		if ids != "" {
+			// Fail rather than skip: a targeted message must never be mistaken for one to everyone.
+			if err := json.Unmarshal([]byte(ids), &b.UserIDs); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// handleBroadcasts returns the active messages addressed to the signed-in user.
+func handleBroadcasts(w http.ResponseWriter, r *http.Request, u *User) {
+	if r.Method != http.MethodGet {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	all, err := activeBroadcasts(r.Context())
+	if err != nil {
+		log.Printf("broadcasts: %v", err)
+		jsonErr(w, "could not load messages", http.StatusInternalServerError)
+		return
+	}
+	out := []string{}
+	for _, b := range all {
+		if len(b.UserIDs) == 0 || slices.Contains(b.UserIDs, u.ID) {
+			out = append(out, b.Message)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	jsonOK(w, out)
+}
+
+func handleAdminBroadcasts(w http.ResponseWriter, r *http.Request, _ *User) {
+	if r.Method != http.MethodGet {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	out, err := activeBroadcasts(r.Context())
+	if err != nil {
+		log.Printf("admin broadcasts: %v", err)
+		jsonErr(w, "could not load broadcasts", http.StatusInternalServerError)
+		return
+	}
+	jsonOK(w, out)
+}
+
 func handleAdminBroadcast(w http.ResponseWriter, r *http.Request, actor *User) {
 	if r.Method != http.MethodPost {
 		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
-		Message       string `json:"message"`
-		ExpiryMinutes int    `json:"expiryMinutes"`
+		Message       string   `json:"message"`
+		ExpiryMinutes int      `json:"expiryMinutes"`
+		Audience      string   `json:"audience"` // all | selected
+		UserIDs       []string `json:"userIds"`
 	}
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	msg := strings.TrimSpace(req.Message)
+	if msg == "" || len([]rune(msg)) > maxBroadcast {
+		jsonErr(w, fmt.Sprintf("message must be 1-%d characters", maxBroadcast), http.StatusBadRequest)
+		return
+	}
+	ids, to := "", "everyone"
+	switch req.Audience {
+	case "all":
+	case "selected":
+		if len(req.UserIDs) == 0 {
+			jsonErr(w, "select at least one user", http.StatusBadRequest)
+			return
+		}
+		data, _ := json.Marshal(req.UserIDs)
+		ids, to = string(data), fmt.Sprintf("%d selected user(s)", len(req.UserIDs))
+	default:
+		jsonErr(w, "audience must be all or selected", http.StatusBadRequest)
 		return
 	}
 	expiry := req.ExpiryMinutes
 	if expiry <= 0 {
 		expiry = 60
 	}
-	broadcastMu.Lock()
-	broadcastMsg = req.Message
-	broadcastExpiry = time.Now().Add(time.Duration(expiry) * time.Minute)
-	broadcastMu.Unlock()
-	store.auditLog(r.Context(), actor.ID, "broadcast", "", req.Message)
+	ctx := r.Context()
+	now := time.Now()
+	if _, err := store.db.ExecContext(ctx, `DELETE FROM broadcasts WHERE expires_at <= ?`, now.Unix()); err != nil {
+		log.Printf("purge broadcasts: %v", err)
+	}
+	if _, err := store.db.ExecContext(ctx,
+		`INSERT INTO broadcasts (id, message, user_ids, created_at, expires_at) VALUES (?,?,?,?,?)`,
+		genHexID(8), msg, ids, now.Unix(), now.Add(time.Duration(expiry)*time.Minute).Unix()); err != nil {
+		log.Printf("admin broadcast: %v", err)
+		jsonErr(w, "could not send broadcast", http.StatusInternalServerError)
+		return
+	}
+	store.auditLog(ctx, actor.ID, "broadcast", "", "to "+to+": "+msg)
+	jsonOK(w, map[string]bool{"ok": true})
+}
+
+func handleAdminDeleteBroadcast(w http.ResponseWriter, r *http.Request, actor *User) {
+	if r.Method != http.MethodPost {
+		jsonErr(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	if _, err := store.db.ExecContext(ctx, `DELETE FROM broadcasts WHERE id = ?`, req.ID); err != nil {
+		log.Printf("admin delete broadcast: %v", err)
+		jsonErr(w, "could not remove broadcast", http.StatusInternalServerError)
+		return
+	}
+	store.auditLog(ctx, actor.ID, "remove_broadcast", req.ID, "")
 	jsonOK(w, map[string]bool{"ok": true})
 }
 
@@ -435,6 +620,9 @@ func handleAdminImpersonate(w http.ResponseWriter, r *http.Request, actor *User)
 		jsonErr(w, "userId required", http.StatusBadRequest)
 		return
 	}
+	if !guardPrimaryAdmin(w, r, actor, req.UserID) {
+		return
+	}
 	ctx := r.Context()
 	target := &User{}
 	err := store.db.QueryRowContext(ctx,
@@ -454,4 +642,3 @@ func handleAdminImpersonate(w http.ResponseWriter, r *http.Request, actor *User)
 	store.auditLog(ctx, actor.ID, "impersonate", target.ID, target.Email)
 	jsonOK(w, target.public())
 }
-

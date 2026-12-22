@@ -29,6 +29,7 @@ A two-player strategy game. Sticks sit in 4 to 11 rows (1, 3, 5, 7…). An optio
 - **Period filters**: 1 month, 3 months, 6 months, or a custom date range.
 - **Budget limits** per category, scaled to the selected period.
 - Transaction search and category filter.
+- **Split with SplitEase**: after saving an expense (or later, from Transactions) add it to a group or 1-on-1. What others owe shows under "Yet to receive". Settling in either app clears it in both, and money paid back no longer counts as spent.
 - **CSV export** for any period.
 - Currency picker: ₹, $, €, £.
 - Data is stored on the server per account, so it syncs across devices. Changes save automatically after you stop editing, and failed saves are retried.
@@ -41,9 +42,15 @@ A two-player strategy game. Sticks sit in 4 to 11 rows (1, 3, 5, 7…). An optio
 - **Simplify debts** toggle, which settles everything in the fewest transactions.
 - Record settlements, comment on expenses, and an activity feed.
 - **Member view**: tap a member to see their history and balance, and export it to CSV.
-- **Dashboard** of all your groups with your balance in each, synced across devices.
+- **Dashboard** of all your groups and 1-on-1 splits with your balance in each, synced across devices.
 - **Export**: CSV or HTML report, filtered by member and date range.
 - Members are tied to accounts, so nobody can impersonate someone else by typing their name.
+
+### Admin panel
+- Stats, users, split groups, maintenance mode and an audit log at `/admin.html`.
+- **Broadcasts** to all users or selected users.
+- Any admin can make or remove other admins. The primary admin (`ADMIN_EMAIL`) can't be demoted, reset or impersonated by others.
+- Passwords are stored only as hashes, so nobody can view them. Admins can set a new one instead.
 
 ---
 
@@ -88,6 +95,7 @@ The tables are created automatically on first start.
 | `TURSO_DB_URL` | Yes, on Render | e.g. `libsql://pocketlab-<you>.turso.io` |
 | `TURSO_AUTH_TOKEN` | Yes, on Render | Token from `turso db tokens create` |
 | `APP_URL` | Recommended | Your Render URL, e.g. `https://pocket-lab.onrender.com`. The server pings `/health` every 10 minutes so the free instance doesn't fall asleep. |
+| `ADMIN_EMAIL` | No | Primary admin account. Defaults to `admin@pocketlab.com`. Register it, then restart the server to activate it. |
 | `PORT` | No | Render sets it automatically. Defaults to `8080`. |
 | `DATA_DIR` | No | Local SQLite folder, used only when Turso isn't configured. |
 | `FRONTEND_DIR` | No | Location of the HTML files. The Dockerfile already sets it. |
@@ -143,12 +151,15 @@ pocket-lab/
 ├── frontend/             # Single-file vanilla HTML/CSS/JS apps (no build step)
 │   ├── index.html        # Launcher + Stick Off game
 │   ├── login.html        # Sign in / create account
+│   ├── admin.html        # Admin panel
 │   ├── expense.html      # Spendly
 │   └── split.html        # SplitEase
 └── server/               # Go backend
     ├── main.go           # Routes, static files, graceful shutdown
     ├── auth.go           # Accounts, sessions, rate limiting, DB setup, Spendly API
     ├── split.go          # SplitEase groups, persistence, WebSocket sync
+    ├── links.go          # Spendly ↔ SplitEase links, who still owes what
+    ├── admin.go          # Admin panel API and broadcasts
     ├── room.go           # Stick Off rooms and matchmaking
     ├── game.go           # Nim game rules
     ├── client.go         # Stick Off WebSocket client
@@ -167,6 +178,10 @@ pocket-lab/
 | POST | `/split/create` | ✓ | `{groupName, memberName, type}` → `{code, memberId}` |
 | GET | `/api/split/groups` | ✓ | Your groups with balances |
 | POST | `/api/split/leave` | ✓ | `{code}` hides a group from your dashboard |
+| GET | `/api/split/links` | ✓ | Your expenses added from Spendly, with what is still owed |
+| POST | `/api/split/expense` | ✓ | `{code, txnId, expense}` adds a Spendly transaction to a group |
+| POST | `/api/split/expense/settle` | ✓ | `{code, expenseId}` marks it as fully paid back |
+| GET | `/api/broadcasts` | ✓ | Active messages for you |
 | WS | `/split/ws` | ✓ | SplitEase real-time channel (`join`, `add_expense`, `delete_expense`, `settle`, `add_comment`) |
 | WS | `/ws` | — | Stick Off game channel (`create_room`, `join_room`, `make_move`, `play_again`) |
 | GET | `/health` | — | Health check |

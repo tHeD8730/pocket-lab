@@ -158,6 +158,26 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
 .budget-input{background:var(--surface2);border:1.5px solid var(--border);color:var(--fg);font-family:'Syne',sans-serif;font-weight:700;font-size:14px;border-radius:var(--radius-sm);padding:8px 12px;width:110px;outline:none;text-align:right}
 .budget-input:focus{border-color:var(--accent)}
 
+/* SPLITEASE LINK */
+.recv-row{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:6px}
+.recv-amt{font-family:'Syne',sans-serif;font-weight:800;font-size:15px;color:var(--success);white-space:nowrap;text-align:right}
+.mini-btn{background:var(--surface2);border:1px solid var(--border);color:var(--fg);font-family:'Syne',sans-serif;font-weight:700;font-size:12px;border-radius:10px;padding:7px 11px;min-height:34px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.mini-btn:disabled{opacity:.4}
+.txn-info .txn-meta{flex-wrap:wrap}
+.split-tag{color:var(--fg2)}
+.split-tag.due{color:var(--success)}
+.modal-sheet.split-sheet{text-align:left;max-height:88vh;overflow-y:auto;max-width:400px}
+.split-sheet .btn{padding-left:12px;padding-right:12px}
+.split-types{display:flex;gap:4px;background:var(--surface2);border-radius:var(--radius-sm);padding:4px}
+.split-types button{flex:1;padding:9px 4px;border:none;border-radius:8px;background:none;color:var(--fg2);font-family:'Syne',sans-serif;font-weight:700;font-size:12px;cursor:pointer}
+.split-types button.active{background:var(--accent-lo);color:var(--fg)}
+.split-person{display:flex;align-items:center;gap:10px;min-height:42px;font-size:14px}
+.split-person .who{flex:1;min-width:0;overflow-wrap:anywhere}
+.split-person input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);flex-shrink:0}
+.split-person .budget-input{width:86px;font-size:16px}
+.split-person .amt{min-width:78px;text-align:right;color:var(--fg2);font-variant-numeric:tabular-nums}
+.split-err{color:var(--rose)!important;font-size:13px!important}
+
 /* CONFIRM MODAL */
 .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(4px);z-index:400;display:flex;align-items:center;justify-content:center;padding:24px}
 .modal-sheet{background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:28px 24px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:16px;text-align:center}
@@ -247,6 +267,11 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
         </div>
       </div>
     </div>
+  </div>
+
+  <div class="section" id="recv-section" hidden>
+    <div class="section-title" style="display:flex;justify-content:space-between"><span>Yet to receive</span><span id="recv-total" style="color:var(--success)"></span></div>
+    <div id="recv-list"></div>
   </div>
 
   <div class="section">
@@ -477,6 +502,55 @@ select.text-input{appearance:none;-webkit-appearance:none;background-image:url("
     <div class="modal-btns">
       <button class="btn btn-secondary" id="confirm-cancel">CANCEL</button>
       <button class="btn btn-danger" id="confirm-ok">DELETE</button>
+    </div>
+  </div>
+</div>
+
+<!-- SPLITEASE: ask after saving -->
+<div class="modal-overlay" id="split-ask" hidden>
+  <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="split-ask-title">
+    <h2 id="split-ask-title">Split this expense?</h2>
+    <p id="split-ask-msg"></p>
+    <div class="modal-btns">
+      <button class="btn btn-secondary" id="split-ask-no">NOT NOW</button>
+      <button class="btn btn-primary" id="split-ask-yes">SPLIT IT</button>
+    </div>
+  </div>
+</div>
+
+<!-- SPLITEASE: split details -->
+<div class="modal-overlay" id="split-modal" hidden>
+  <div class="modal-sheet split-sheet" role="dialog" aria-modal="true" aria-labelledby="split-title">
+    <div>
+      <h2 id="split-title">Add to SplitEase</h2>
+      <p id="split-summary"></p>
+    </div>
+    <p id="split-status"></p>
+    <a class="btn btn-secondary" id="split-create" href="/split.html?new=1" hidden>CREATE A SPLIT</a>
+    <div id="split-form" style="display:none;flex-direction:column;gap:16px">
+      <div class="input-group">
+        <label class="label" for="split-group">Group or person</label>
+        <select class="text-input" id="split-group"></select>
+      </div>
+      <div class="input-group">
+        <label class="label" for="split-desc">Description</label>
+        <input class="text-input" id="split-desc" type="text" maxlength="60" autocomplete="off">
+      </div>
+      <div class="input-group">
+        <div class="label">Split type</div>
+        <div class="split-types" id="split-types">
+          <button type="button" data-type="equal">Equal</button>
+          <button type="button" data-type="exact">Exact</button>
+          <button type="button" data-type="percent">%</button>
+          <button type="button" data-type="shares">Shares</button>
+        </div>
+      </div>
+      <div id="split-people"></div>
+      <p class="split-err" id="split-err" role="alert" hidden></p>
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-secondary" id="split-cancel">CANCEL</button>
+      <button class="btn btn-primary" id="split-save" disabled>ADD SPLIT</button>
     </div>
   </div>
 </div>
@@ -743,7 +817,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')hideAmtTip()});
 function renderDash(){
   const{from,to}=periodRange(dashPeriod);
   const filtered=txns.filter(t=>inRange(t.date,from,to));
-  const spent=filtered.reduce((s,t)=>s+Number(t.amount),0);
+  const spent=filtered.reduce((s,t)=>s+netAmount(t),0);
 
   // income for period
   const incomeInPeriod=income.filter(i=>{
@@ -768,6 +842,7 @@ function renderDash(){
   }else{pctEl.textContent='';}
 
   hideAmtTip();
+  renderReceivables();
   drawPie(filtered,incomeInPeriod);
   renderBudgetAlerts(filtered);
 }
@@ -787,7 +862,7 @@ function drawPie(filtered,incomeTotal){
   legendEl.innerHTML='';
 
   const totals={};
-  filtered.forEach(t=>{totals[t.category]=(totals[t.category]||0)+Number(t.amount)});
+  filtered.forEach(t=>{totals[t.category]=(totals[t.category]||0)+netAmount(t)});
   const total=Object.values(totals).reduce((s,v)=>s+v,0);
 
   if(total===0){
@@ -843,7 +918,7 @@ function renderBudgetAlerts(filtered){
     if(!monthly||monthly<=0)return;
     // Limits are monthly, so scale them to the selected period.
     const limit=monthly*dashPeriod;
-    const spent=filtered.filter(t=>t.category===cat).reduce((s,t)=>s+Number(t.amount),0);
+    const spent=filtered.filter(t=>t.category===cat).reduce((s,t)=>s+netAmount(t),0);
     const pct=spent/limit*100;
     if(pct<80)return;
     any=true;
@@ -911,13 +986,16 @@ function renderTxns(){
     container.appendChild(lbl);
     rows.forEach(t=>{
       const row=document.createElement('div');row.className='txn-row';
-      row.innerHTML=`<div class="cat-dot" style="background:${CAT_COLORS[t.category]||'#9e98be'}"></div><div class="txn-info"><div class="txn-note">${esc(t.note||t.category)}</div><div class="txn-meta"><span>${esc(t.category)}</span>${t.recurring?`<span class="recur-badge">♻ ${t.freq==='weekly'?'Weekly':'Monthly'}</span>`:''}</div></div><div class="txn-amount" style="color:${CAT_COLORS[t.category]||'var(--fg)'}">-${fmt(t.amount)}</div><button class="txn-del" data-id="${esc(t.id)}" title="Delete">✕</button>`;
+      row.innerHTML=`<div class="cat-dot" style="background:${CAT_COLORS[t.category]||'#9e98be'}"></div><div class="txn-info"><div class="txn-note">${esc(t.note||t.category)}</div><div class="txn-meta"><span>${esc(t.category)}</span>${t.recurring?`<span class="recur-badge">♻ ${t.freq==='weekly'?'Weekly':'Monthly'}</span>`:''}${splitTag(t)}</div></div><div class="txn-amount" style="color:${CAT_COLORS[t.category]||'var(--fg)'}">-${fmt(t.amount)}</div>${linksLoaded&&!splitLinks[t.id]?`<button class="mini-btn" data-split="${esc(t.id)}">Split</button>`:''}<button class="txn-del" data-id="${esc(t.id)}" title="Delete">✕</button>`;
       container.appendChild(row);
     });
   });
 
   container.querySelectorAll('.txn-del').forEach(btn=>{
     btn.addEventListener('click',()=>confirmDelete(btn.dataset.id,'transaction'));
+  });
+  container.querySelectorAll('[data-split]').forEach(btn=>{
+    btn.addEventListener('click',()=>openSplit(txns.find(t=>t.id===btn.dataset.split)));
   });
 }
 
@@ -956,9 +1034,197 @@ document.getElementById('btn-add-save').addEventListener('click',()=>{
   const recurring=document.getElementById('add-recurring').checked;
   const freq=recurring?document.getElementById('add-freq').value:null;
   const id=uid();
-  txns.push({id,date,category:selectedCat,note,amount:amt,currency,recurring,freq,createdAt:Date.now()});
+  const txn={id,date,category:selectedCat,note,amount:amt,currency,recurring,freq,createdAt:Date.now()};
+  txns.push(txn);
   if(recurring)applyRecurring(); // back-fills occurrences when the start date is in the past
   save();toast('Expense added!');resetAddForm();switchTab('home');
+  askSplit(txn);
+});
+
+// ════ SPLITEASE LINK ════
+// SplitEase owns what is owed; this page only reads it, so settling in either app shows in both.
+let splitLinks={};      // transaction id → link from /api/split/links
+let linksLoaded=false;
+let splitTxn=null, splitGroups=[], splitMode='equal';
+const $=id=>document.getElementById(id);
+
+async function splitApi(url,body){
+  const r=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});
+  if(r.status===401){goLogin();throw new AuthError();}
+  const d=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error(d?.error||'Something went wrong, please try again');
+  return d;
+}
+
+async function loadLinks(){
+  try{
+    const list=await splitApi('/api/split/links');
+    splitLinks=Object.fromEntries(list.map(l=>[l.txnId,l]));
+    linksLoaded=true;
+  }catch{return;} // keep showing the last known state
+  if(!loaded)return;
+  if(currentTab==='home')renderDash();
+  if(currentTab==='txns')renderTxns();
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')loadLinks();});
+window.addEventListener('pageshow',e=>{if(e.persisted)loadLinks();});
+
+// What an expense really cost: money paid back by others no longer counts as spent.
+function netAmount(t){return Math.max(0,Number(t.amount)-(splitLinks[t.id]?.received||0))}
+
+function splitTag(t){
+  const l=splitLinks[t.id];
+  if(!l)return '';
+  return l.due>0?`<span class="split-tag due">${fmt(l.due)} to receive</span>`:'<span class="split-tag">✓ Split settled</span>';
+}
+
+function renderReceivables(){
+  const list=Object.values(splitLinks).filter(l=>l.due>0);
+  $('recv-section').hidden=!list.length;
+  $('recv-total').textContent=fmt(list.reduce((s,l)=>s+l.due,0));
+  $('recv-list').innerHTML=list.map(l=>`<div class="recv-row"><div class="txn-info"><div class="txn-note">${esc(l.description)}</div><div class="txn-meta">${esc(l.members.map(m=>m.name).join(', '))} · ${esc(l.groupName)}</div></div><div class="recv-amt">${fmt(l.due)}</div><button class="mini-btn" data-recv="${esc(l.txnId)}">Received</button></div>`).join('');
+}
+
+$('recv-list').addEventListener('click',e=>{
+  const b=e.target.closest('[data-recv]');
+  const l=b&&splitLinks[b.dataset.recv];
+  if(!l)return;
+  $('confirm-title').textContent='Mark as received?';
+  $('confirm-msg').textContent=`${l.members.map(m=>`${m.name} paid you ${fmt(m.due)}`).join(', ')}. This also settles it in SplitEase.`;
+  const ok=$('confirm-ok');
+  ok.textContent='RECEIVED';ok.className='btn btn-primary';
+  ok.onclick=async()=>{
+    ok.disabled=true;
+    try{
+      await splitApi('/api/split/expense/settle',{code:l.code,expenseId:l.expenseId,date:localDate()});
+      toast('Marked as received');
+    }catch(err){if(!(err instanceof AuthError))toast(err.message);}
+    ok.disabled=false;
+    $('confirm-modal').hidden=true;
+    loadLinks();
+  };
+  $('confirm-modal').hidden=false;
+});
+
+function askSplit(t){
+  splitTxn=t;
+  $('split-ask-msg').textContent=`Add ${fmt(t.amount)} for “${t.note||t.category}” to a SplitEase group or 1-on-1.`;
+  $('split-ask').hidden=false;
+}
+$('split-ask-no').addEventListener('click',()=>{$('split-ask').hidden=true;});
+$('split-ask-yes').addEventListener('click',()=>{$('split-ask').hidden=true;openSplit(splitTxn);});
+$('split-cancel').addEventListener('click',()=>{$('split-modal').hidden=true;});
+
+async function openSplit(t){
+  if(!t)return;
+  splitTxn=t;splitMode='equal';
+  $('split-summary').textContent=`${fmt(t.amount)}, paid by you`;
+  $('split-desc').value=(t.note||t.category).slice(0,60);
+  $('split-status').textContent='Loading your groups…';
+  $('split-status').hidden=false;
+  $('split-form').style.display='none';
+  $('split-create').hidden=true;
+  $('split-err').hidden=true;
+  $('split-save').disabled=true;
+  $('split-modal').hidden=false;
+  let list;
+  try{list=await splitApi('/api/split/groups');}
+  catch(e){if(!(e instanceof AuthError))$('split-status').textContent='Could not load your groups. Close this and try again.';return;}
+  if(splitTxn!==t)return;
+  splitGroups=list.filter(g=>g.members.length>1);
+  if(!splitGroups.length){
+    $('split-status').textContent=list.length
+      ?'Nobody has joined your splits yet. Share the invite code from SplitEase, then use Split on this transaction.'
+      :'You have no groups or 1-on-1 splits yet. Create one, then use Split on this transaction.';
+    $('split-create').hidden=list.length>0;
+    return;
+  }
+  const opts=(label,l)=>l.length?`<optgroup label="${label}">${l.map(g=>`<option value="${esc(g.code)}">${esc(g.name)}</option>`).join('')}</optgroup>`:'';
+  $('split-group').innerHTML=opts('Groups',splitGroups.filter(g=>g.type!=='1on1'))+opts('1-on-1',splitGroups.filter(g=>g.type==='1on1'));
+  $('split-status').hidden=true;
+  $('split-form').style.display='flex';
+  $('split-save').disabled=false;
+  renderSplitPeople();
+}
+
+function splitGroup(){return splitGroups.find(g=>g.code===$('split-group').value)}
+$('split-group').addEventListener('change',renderSplitPeople);
+$('split-types').addEventListener('click',e=>{
+  const b=e.target.closest('[data-type]');
+  if(b){splitMode=b.dataset.type;renderSplitPeople();}
+});
+
+function renderSplitPeople(){
+  const g=splitGroup();
+  document.querySelectorAll('#split-types button').forEach(b=>{
+    b.classList.toggle('active',b.dataset.type===splitMode);
+    b.setAttribute('aria-pressed',String(b.dataset.type===splitMode));
+  });
+  const start={exact:'',percent:'',shares:'1'}[splitMode];
+  $('split-people').innerHTML=g.members.map(m=>{
+    const name=esc(m.name)+(m.id===g.memberId?' (you)':'');
+    return splitMode==='equal'
+      ?`<label class="split-person"><input type="checkbox" data-mid="${esc(m.id)}" checked><span class="who">${name}</span><span class="amt"></span></label>`
+      :`<label class="split-person"><span class="who">${name}</span><input class="budget-input" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${start}" data-mid="${esc(m.id)}"><span class="amt"></span></label>`;
+  }).join('');
+  updateSplitAmounts();
+}
+$('split-people').addEventListener('input',updateSplitAmounts);
+
+// Returns {shares, error}. Works in whole cents and gives rounding leftovers to the first people, so shares add up exactly.
+function computeSplit(){
+  const g=splitGroup(), total=Math.round(splitTxn.amount*100);
+  const people=[...$('split-people').querySelectorAll('[data-mid]')].map(i=>({
+    memberId:i.dataset.mid,
+    weight:i.type==='checkbox'?(i.checked?1:0):Math.max(0,parseFloat(i.value)||0),
+  }));
+  const sum=people.reduce((s,p)=>s+p.weight,0);
+  let error='';
+  if(splitMode==='exact'){
+    people.forEach(p=>{p.cents=Math.round(p.weight*100);});
+    const left=total-people.reduce((s,p)=>s+p.cents,0);
+    if(left)error=left>0?`${fmt(left/100)} left to assign`:`${fmt(-left/100)} over the total`;
+  }else{
+    const base=splitMode==='percent'?100:sum;
+    people.forEach(p=>{p.cents=base?Math.floor(total*p.weight/base+1e-6):0;});
+    if(splitMode==='percent'&&Math.abs(sum-100)>0.01)error=`Percentages add up to ${+sum.toFixed(2)}%, not 100%`;
+    else if(sum){
+      const active=people.filter(p=>p.weight>0);
+      let left=total-people.reduce((s,p)=>s+p.cents,0);
+      for(let i=0;left>0;i++,left--)active[i%active.length].cents++;
+    }
+  }
+  if(!error&&!people.some(p=>p.cents>0&&p.memberId!==g.memberId))error='Include at least one other person';
+  return{people,error,shares:people.filter(p=>p.cents>0).map(p=>({memberId:p.memberId,amount:p.cents/100}))};
+}
+
+function updateSplitAmounts(){
+  const{people,error}=computeSplit();
+  const cells=$('split-people').querySelectorAll('.amt');
+  people.forEach((p,i)=>{cells[i].textContent=fmt(p.cents/100);});
+  $('split-err').textContent=error;
+  $('split-err').hidden=!error;
+  $('split-save').disabled=!!error;
+}
+
+$('split-save').addEventListener('click',async()=>{
+  const{shares,error}=computeSplit();
+  const description=$('split-desc').value.trim();
+  if(error)return;
+  if(!description){toast('Enter a description');return;}
+  const g=splitGroup(), btn=$('split-save');
+  btn.disabled=true;
+  try{
+    await splitApi('/api/split/expense',{code:g.code,txnId:splitTxn.id,
+      expense:{description,amount:splitTxn.amount,splitType:splitMode,shares,date:splitTxn.date}});
+    $('split-modal').hidden=true;
+    toast(`Added to ${g.name}`);
+    loadLinks();
+  }catch(e){
+    if(e instanceof AuthError)return;
+    $('split-err').textContent=e.message;$('split-err').hidden=false;
+  }
+  btn.disabled=false;
 });
 
 // ════ INCOME ════
@@ -1043,8 +1309,8 @@ document.getElementById('btn-export').addEventListener('click',()=>{
   if(from>to){toast('Start date is after end date');return;}
   const rows=txns.filter(t=>inRange(t.date,from,to)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   if(!rows.length){toast('No data for this period');return;}
-  const lines=[['Date','Category','Note','Amount','Recurring']];
-  rows.forEach(t=>lines.push([t.date,t.category,t.note||'',Number(t.amount)||0,t.recurring?'Yes':'No']));
+  const lines=[['Date','Category','Note','Amount','Recurring','Paid back']];
+  rows.forEach(t=>lines.push([t.date,t.category,t.note||'',Number(t.amount)||0,t.recurring?'Yes':'No',splitLinks[t.id]?.received||0]));
   const csv='\uFEFF'+lines.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
   const a=document.createElement('a');
   a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
@@ -1064,6 +1330,7 @@ document.getElementById('btn-clear-data').addEventListener('click',()=>{
   document.getElementById('confirm-title').textContent='Clear all data?';
   document.getElementById('confirm-msg').textContent='This will permanently delete all your transactions, income, and settings. This cannot be undone.';
   document.getElementById('confirm-ok').textContent='CLEAR ALL';
+  document.getElementById('confirm-ok').className='btn btn-danger';
   document.getElementById('confirm-ok').onclick=()=>{
     txns=[];income=[];budgets=defaultBudgets();recurApplied={};
     save();document.getElementById('confirm-modal').hidden=true;
@@ -1077,8 +1344,10 @@ let _deleteId='';let _deleteType='';
 function confirmDelete(id,type){
   _deleteId=id;_deleteType=type;
   document.getElementById('confirm-title').textContent='Delete this entry?';
-  document.getElementById('confirm-msg').textContent='This cannot be undone.';
+  document.getElementById('confirm-msg').textContent=type==='transaction'&&splitLinks[id]
+    ?'This cannot be undone. The expense stays in SplitEase.':'This cannot be undone.';
   document.getElementById('confirm-ok').textContent='DELETE';
+  document.getElementById('confirm-ok').className='btn btn-danger';
   document.getElementById('confirm-ok').onclick=()=>{
     if(_deleteType==='transaction')txns=txns.filter(t=>t.id!==_deleteId);
     else income=income.filter(i=>i.id!==_deleteId);
@@ -1109,6 +1378,7 @@ async function boot(){
     msg.textContent="Couldn't load your data. Check your connection and try again — nothing has been changed.";
     return;
   }
+  loadLinks();
   applyRecurring();
   updateCurrencyUI();
   resetAddForm();

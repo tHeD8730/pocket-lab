@@ -51,6 +51,7 @@ type SplitExpense struct {
 	Date        string         `json:"date"`
 	CreatedAt   int64          `json:"createdAt"`
 	Comments    []SplitComment `json:"comments"`
+	TxnID       string         `json:"txnId,omitempty"` // Spendly transaction of the payer, when added from Spendly
 }
 
 type SplitComment struct {
@@ -67,6 +68,7 @@ type Settlement struct {
 	Amount    float64 `json:"amount"`
 	Date      string  `json:"date"`
 	CreatedAt int64   `json:"createdAt"`
+	ExpenseID string  `json:"expenseId,omitempty"` // set when it pays off one specific expense
 }
 
 type ActivityEntry struct {
@@ -403,6 +405,8 @@ type splitGroupSummary struct {
 	MemberCount int     `json:"memberCount"`
 	Balance     float64 `json:"balance"`
 	UpdatedAt   int64   `json:"updatedAt"`
+
+	Members []SplitMember `json:"members"`
 }
 
 func handleSplitGroups(w http.ResponseWriter, r *http.Request, u *User) {
@@ -448,7 +452,7 @@ func handleSplitGroups(w http.ResponseWriter, r *http.Request, u *User) {
 			Code: room.group.Code, Name: room.group.Name, Type: room.group.Type,
 			MemberID: x.memberID, MemberName: room.group.memberName(x.memberID),
 			MemberCount: len(room.group.Members), Balance: room.group.balanceOf(x.memberID),
-			UpdatedAt: x.updated,
+			UpdatedAt: x.updated, Members: append([]SplitMember(nil), room.group.Members...),
 		})
 		room.mu.Unlock()
 	}
@@ -573,40 +577,46 @@ func handleSplitMsg(ctx context.Context, c *SplitConn, msg SplitInMsg) {
 		return
 	}
 
+	err := room.mutate(ctx, func() string {
+		switch msg.Type {
+		case "add_expense":
+			return applyAddExpense(room, c.memberID, msg.Expense)
+		case "delete_expense":
+			return applyDeleteExpense(room, c.memberID, msg.ExpenseID)
+		case "settle":
+			return applySettle(room, c.memberID, msg.Settlement)
+		case "add_comment":
+			return applyComment(room, c.memberID, msg.ExpenseID, msg.Comment)
+		}
+		return "unknown action"
+	})
+	if err != nil {
+		splitSendError(c, err.Error())
+	}
+}
+
+var errSplitSave = errors.New("could not save, please try again")
+
+// mutate runs apply under the room lock, then saves the group and pushes it to everyone connected.
+// apply returns a user-facing message when it rejects the change; it must not modify the group in that case.
+func (room *SplitGroupRoom) mutate(ctx context.Context, apply func() string) error {
 	room.mu.Lock()
 	defer room.mu.Unlock()
-	g := &room.group
-	before, _ := json.Marshal(g)
-
-	var errMsg string
-	switch msg.Type {
-	case "add_expense":
-		errMsg = applyAddExpense(room, c.memberID, msg.Expense)
-	case "delete_expense":
-		errMsg = applyDeleteExpense(room, c.memberID, msg.ExpenseID)
-	case "settle":
-		errMsg = applySettle(room, c.memberID, msg.Settlement)
-	case "add_comment":
-		errMsg = applyComment(room, c.memberID, msg.ExpenseID, msg.Comment)
-	default:
-		errMsg = "unknown action"
+	before, _ := json.Marshal(&room.group)
+	if msg := apply(); msg != "" {
+		return errors.New(msg)
 	}
-	if errMsg != "" {
-		splitSendError(c, errMsg)
-		return
-	}
-
 	if err := room.persistLocked(ctx); err != nil {
-		log.Printf("split persist %s: %v", g.Code, err)
+		log.Printf("split persist %s: %v", room.group.Code, err)
 		// Roll back so memory never diverges from what is stored.
 		var restored SplitGroup
 		if json.Unmarshal(before, &restored) == nil {
 			room.group = restored
 		}
-		splitSendError(c, "could not save, please try again")
-		return
+		return errSplitSave
 	}
 	room.broadcastLocked()
+	return nil
 }
 
 func splitJoin(ctx context.Context, c *SplitConn, msg SplitInMsg) {
@@ -749,9 +759,15 @@ func applySettle(room *SplitGroupRoom, actor string, in *Settlement) string {
 	if !validAmount(in.Amount) {
 		return "invalid amount"
 	}
+	if in.ExpenseID != "" {
+		e := g.expense(in.ExpenseID)
+		if e == nil || e.PaidBy != in.ToID {
+			return "expense not found"
+		}
+	}
 	s := Settlement{
 		ID: genID(), FromID: in.FromID, ToID: in.ToID, Amount: round2(in.Amount),
-		Date: cleanDate(in.Date), CreatedAt: time.Now().UnixMilli(),
+		Date: cleanDate(in.Date), CreatedAt: time.Now().UnixMilli(), ExpenseID: in.ExpenseID,
 	}
 	g.Settlements = append(g.Settlements, s)
 	room.logLocked("settled", actor, s.ID, fmt.Sprintf("%s paid %s", g.memberName(s.FromID), g.memberName(s.ToID)))

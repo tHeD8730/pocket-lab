@@ -20,10 +20,6 @@ import (
 var startTime = time.Now()
 var adminHub *Hub
 
-var broadcastMu sync.RWMutex
-var broadcastMsg string
-var broadcastExpiry time.Time
-
 var maintenanceMu sync.RWMutex
 var maintenanceMode bool
 
@@ -191,15 +187,14 @@ func newRouter(hub *Hub, frontendDir string) http.Handler {
 	mux.HandleFunc("/split/ws", handleSplitWS)
 	mux.HandleFunc("/api/split/groups", requireAuth(handleSplitGroups))
 	mux.HandleFunc("/api/split/leave", requireAuth(handleSplitLeave))
+	mux.HandleFunc("/api/split/links", requireAuth(handleSplitLinks))
+	mux.HandleFunc("/api/split/expense", requireAuth(handleSplitAddLinked))
+	mux.HandleFunc("/api/split/expense/settle", requireAuth(handleSplitSettleLinked))
+
+	mux.HandleFunc("/api/broadcasts", requireAuth(handleBroadcasts))
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		resp := map[string]string{"status": "ok", "time": time.Now().Format(time.RFC3339)}
-		broadcastMu.RLock()
-		if broadcastMsg != "" && time.Now().Before(broadcastExpiry) {
-			resp["broadcast"] = broadcastMsg
-		}
-		broadcastMu.RUnlock()
-		jsonOK(w, resp)
+		jsonOK(w, map[string]string{"status": "ok", "time": time.Now().Format(time.RFC3339)})
 	})
 
 	// Admin routes
@@ -208,11 +203,14 @@ func newRouter(hub *Hub, frontendDir string) http.Handler {
 	mux.HandleFunc("/admin/users/delete", requireAdmin(handleAdminDeleteUser))
 	mux.HandleFunc("/admin/users/ban", requireAdmin(handleAdminBanUser))
 	mux.HandleFunc("/admin/users/unban", requireAdmin(handleAdminUnbanUser))
+	mux.HandleFunc("/admin/users/role", requireAdmin(handleAdminSetRole))
 	mux.HandleFunc("/admin/users/reset-password", requireAdmin(handleAdminResetPassword))
 	mux.HandleFunc("/admin/groups", requireAdmin(handleAdminGroups))
 	mux.HandleFunc("/admin/group", requireAdmin(handleAdminGroup))
 	mux.HandleFunc("/admin/sessions/expire", requireAdmin(handleAdminExpireSessions))
 	mux.HandleFunc("/admin/broadcast", requireAdmin(handleAdminBroadcast))
+	mux.HandleFunc("/admin/broadcasts", requireAdmin(handleAdminBroadcasts))
+	mux.HandleFunc("/admin/broadcast/delete", requireAdmin(handleAdminDeleteBroadcast))
 	mux.HandleFunc("/admin/maintenance", requireAdmin(handleAdminMaintenance))
 	mux.HandleFunc("/admin/audit-log", requireAdmin(handleAdminAuditLog))
 	mux.HandleFunc("/admin/impersonate", requireAdmin(handleAdminImpersonate))

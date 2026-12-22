@@ -181,6 +181,7 @@ h2 { font-family: 'Syne', sans-serif; font-weight: 700; letter-spacing: -0.015em
   background: var(--amber-lo); border: 1px solid var(--amber); border-radius: var(--radius-sm);
   padding: 10px 14px; margin-bottom: 16px; font-size: 13px; flex-shrink: 0; overflow-wrap: anywhere;
 }
+.broadcast-banner div + div { border-top: 1px solid var(--amber); margin-top: 8px; padding-top: 8px; }
 
 /* Section label */
 .section-label {
@@ -1752,9 +1753,16 @@ loadSettings();
   if (!ok) return;
   showScreen('home');
   try {
-    const { broadcast } = await (await fetch('/health')).json();
+    const res = await fetch('/api/broadcasts');
+    if (!res.ok) return;
+    const messages = await res.json();
     const banner = document.getElementById('broadcast-banner');
-    banner.textContent = broadcast || ''; banner.hidden = !broadcast;
+    banner.replaceChildren(...messages.map(m => {
+      const row = document.createElement('div');
+      row.textContent = m;
+      return row;
+    }));
+    banner.hidden = !messages.length;
   } catch {}
 })();
 </script>
